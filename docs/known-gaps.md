@@ -1,0 +1,273 @@
+# Known Gaps and Future Plans
+
+An honest inventory of what Placemark does not do yet, what we know is weak, and
+what we would build next. Written deliberately rather than discovered by a judge:
+knowing the boundaries of your own system is part of building it properly.
+
+There is **no deployment or commit associated with this file** — it exists to
+record intent.
+
+---
+
+## Where we are
+
+Shipped and verified on `main`:
+
+- Resume parsing with grounded, validated skill extraction
+- Live job search (Jobicy + RemoteOK) with ranking and mock fallback
+- Per-job resume draft + cover note, grounded in resume facts
+- Server-enforced approval gate with a full audit trail
+- Deadline tracking with ICS calendar export (3-day and 1-day alarms)
+- In-app deadline reminders with per-situation dismissal
+- Mock interviews with a weighted rubric and weak-area tracking
+- Accounts with cross-device sessions (Neon Managed Better Auth)
+- Workspace and account deletion, 30-day anonymous retention
+- **80 backend tests**, live on Render + Vercel + Neon
+
+This document covers what is *not* in the list above.
+
+---
+
+## 1. Correctness and risk
+
+### 1.1 CI runs no tests
+
+**What:** `.github/workflows/deploy.yml` creates GitHub deployment records and
+optionally triggers deploy hooks. It does not run `pytest` or `npm run build`.
+
+**Why it matters:** a commit that breaks tests or fails to compile currently
+reaches production unchallenged. The 80-test suite only protects us if something
+runs it.
+
+**Fix:** add a `test` job that installs dependencies, runs `pytest -q` and
+`npm run build`, and gates the deploy job on it.
+
+**Risk of not doing it:** highest on this list. It is the one gap that can turn a
+small mistake into a broken demo.
+
+### 1.2 Rate limiting is in-process only
+
+**What:** `middleware.py` keeps request counts in a plain `defaultdict` +
+`Lock`, with a hard `clear()` above 10 000 keys.
+
+**Why it matters:** memory state resets on every restart and is not shared
+between instances. It works because Render runs a single instance today.
+
+**Fix:** move counters to Postgres or a managed key-value store, or accept the
+current design and document it as single-instance-only.
+
+**Risk of not doing it:** low today, high the moment the service scales. It fails
+*silently* — limits simply stop being enforced across instances.
+
+### 1.3 Anonymous work on a second device is lost on sign-in
+
+**What:** an account owns exactly one workspace. If you browse anonymously on a
+new device and then sign in there, you are switched to the account's workspace
+and the anonymous drafts are orphaned.
+
+**Why it matters:** it is silent data loss. No error, no warning.
+
+**Fix (cheap):** a confirmation dialog explaining that signing in will switch
+workspaces and the browser's drafts will not carry over. No backend change.
+
+**Fix (proper):** a merge on sign-in that re-parents `applications` and `resumes`,
+re-creating job rows from stored company/title/url to sidestep the
+`UNIQUE(session_id, source, external_id)` constraint.
+
+**Risk of not doing it:** low in a demo (needs a second device), but it is a real
+correctness gap.
+
+### 1.4 No error tracking
+
+**What:** runtime errors are logged to Render's log stream and nowhere else.
+
+**Why it matters:** a production failure is invisible unless a user reports it,
+and Render's free tier has limited log retention.
+
+**Fix:** Sentry (free tier) or an equivalent, wired into the FastAPI error
+handlers that already exist.
+
+### 1.5 Neon backup and restore is untested
+
+**What:** the project has snapshots and point-in-time restore available, but we
+have never performed a restore.
+
+**Why it matters:** a backup you have never restored is a hypothesis, not a
+backup. The recovery path is also undocumented.
+
+**Fix:** run one restore into a branch, confirm the data, and write down the
+procedure.
+
+---
+
+## 2. Product depth
+
+### 2.1 Skill extraction recall
+
+The extractor is precision-first and deliberately conservative. Recall is
+moderate. Current vocabulary is **84 terms**, matched with word boundaries, so it
+never invents a skill — but it also misses things a real resume contains.
+
+**1. Alias normalisation** *(biggest win for the least code)*
+
+| Seen in resumes | Should match |
+| --- | --- |
+| `nodejs`, `node js` | `node.js` |
+| `k8s` | `kubernetes` |
+| `js` | `javascript` |
+| `ml` | `machine learning` |
+| `reactjs` | `react` |
+| `postgres` | `postgresql` |
+| `golang` | `go` |
+
+**2. Vocabulary expansion.** Roughly 30 common terms are absent: Go, Rust, Ruby,
+PHP, .NET, Spring Boot, Express, R, MATLAB, Spark, Kafka, Hadoop, scikit-learn,
+NLP, Selenium, Jest, Postman, microservices, OOP, DSA, system design, and others.
+A Go/Rust/infrastructure resume currently comes back thinner than it should.
+
+**3. Guard generic English words.** The vocabulary includes `rest`, `sales`,
+`editing`, `security`, `communication`, and `leadership`. Word boundaries do not
+help when the skill *is* an ordinary word — "the **rest** of my projects" can add
+`rest` as a skill. Fix by requiring a skills-line context or a comma-list.
+
+**4. Single-letter languages.** `C` and `R` are rejected by the 2-character
+minimum. Accept them only in list or skills-line context.
+
+**5. Collapse near-duplicates.** A resume containing "information security"
+yields both `information security` and `security`. Both strings are correct;
+showing both is noisy.
+
+**6. Tests.** `tests/test_skills.py` already covers the adversarial cases (the
+`java`/`JavaScript` and `go`/`Google` traps). Each change above needs its own case.
+
+### 2.2 No `APPLIED` status
+
+**What:** approval records a decision, and the status machine ends at `APPROVED`.
+Nothing tracks "I actually sent this one."
+
+**Why it matters:** the brief asks the app to track applications. Today it tracks
+*drafts and decisions*, which is honest but incomplete.
+
+**Fix:** add `APPROVED → APPLIED` as an explicit student action, with an audit
+entry. No submission endpoint — the student marks it themselves.
+
+### 2.3 No export of approved drafts
+
+**What:** documents can be copied to the clipboard one at a time.
+
+**Why it matters:** applying to five roles means ten manual copies.
+
+**Fix:** a download that bundles the approved cover note and resume draft.
+
+### 2.4 PDF extraction robustness
+
+**What:** PyMuPDF extracts a flat text stream. Multi-column and table-based
+resumes — common in campus placement — can interleave text unpredictably.
+
+**Why it matters:** garbled input means garbled skills, and the failure is not
+visible to the user.
+
+**Fix:** fixture tests with real multi-column and table PDFs, then
+column-aware extraction if the tests show it is needed.
+
+---
+
+## 3. Polish
+
+### 3.1 No social preview image
+
+**What:** `frontend/index.html` has no `og:image`, and `public/` contains only
+`favicon.svg` and a font licence. `apple-touch-icon` is also missing.
+
+**Why it matters:** a link shared on WhatsApp, LinkedIn, or Slack shows no
+preview card — a visible quality signal to anyone who sees the project second-hand.
+
+**Fix:** a 1200×630 OG image, a 180×180 apple-touch-icon, and the corresponding
+meta tags.
+
+### 3.2 Single 671 KB JavaScript chunk
+
+**What:** the build emits one JS bundle (671 KB raw, 205 KB gzipped) with no
+code splitting or lazy loading.
+
+**Why it matters:** fine on campus wifi, slow on a phone on mobile data, which is
+exactly the target user's situation.
+
+**Fix:** route-level `React.lazy` for the workspace, and check whether
+`framer-motion` or `@neon/auth` can be deferred until they are actually needed.
+
+### 3.3 Email verification is disabled
+
+**What:** sign-up accepts any address, verified or not. Verification is off at the
+Neon Auth level.
+
+**Why it matters:** anyone can register with an address they do not own. Low risk
+for a placement tool, but it is a real gap.
+
+**Fix:** enable email verification using OTP — the shared Neon mailer supports
+OTP but not verification links.
+
+---
+
+## 4. Known limitations by design
+
+These are deliberate choices, not oversights. Worth stating plainly.
+
+### 4.1 Nothing is ever submitted to an employer
+
+There is no submission endpoint in the codebase. Approval records the student's
+decision and produces documents for them to send themselves.
+
+This is the product's central promise. Auto-applying on someone's behalf, with an
+AI-written resume and no human checking the final result, is not a favour to a
+student.
+
+### 4.2 Reminders are local, not emailed
+
+Dismissal state lives in `localStorage`, and reminders are computed on request.
+No email, no cron, no background jobs.
+
+The ICS export covers the actual need better than email would: the alarms fire in
+the student's own calendar, which they already trust, and work offline.
+
+### 4.3 Anonymous sessions expire, accounts do not
+
+Anonymous workspaces are purged after 30 days of inactivity. Account-owned
+workspaces are never auto-deleted — signing in is an explicit request to keep
+data, and the student has a delete button.
+
+### 4.4 The LLM has a deterministic fallback
+
+If the provider is unavailable, rate-limited, or returns unusable JSON, a
+template writer produces a grounded draft from the same verified facts. The trace
+records which mode ran.
+
+This is deliberately not advertised in the interface. It is a safety net, not a
+feature.
+
+### 4.5 Model choice is adequate, not optimal
+
+`google/gemma-4-31b-it` behind requesty.ai handles extraction and drafting well
+once output is validated. Validation, not model size, is what makes the output
+trustworthy — a larger model reduces hallucination rates but cannot guarantee
+grounding.
+
+### 4.6 No multi-tenant or team features
+
+One account, one workspace. No sharing, no organisation accounts, no
+collaboration. Out of scope for a student-facing tool.
+
+---
+
+## Suggested order
+
+If work resumes on this project, the sequence that adds the most value per hour:
+
+1. **CI tests** — protects everything else that follows
+2. **Skill aliases + vocabulary** — direct improvement to a core feature
+3. **Sign-in warning for the orphan case** — removes silent data loss
+4. **OG image and icons** — cheap, visible
+5. **APPLIED status** — completes the tracking story
+6. **Error tracking** — observability before any further growth
+
+Everything beyond that is genuine but lower urgency.
