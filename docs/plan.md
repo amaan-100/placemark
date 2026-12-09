@@ -7,6 +7,10 @@ repeatable deploy. It does not mean a multi-tenant SaaS.
 
 ## Current gaps
 
+> This plan was written before accounts, calendar reminders, and editable drafts
+> shipped. The gap list below is the original snapshot; `docs/known-gaps.md` is
+> the current one.
+
 - Generation supports local Ollama and an OpenAI-compatible cloud gateway; there
   is no automatic provider failover yet.
 - Data is scoped to an anonymous browser session; there are no user accounts.
@@ -60,7 +64,8 @@ and a hard approval gate.
 - [ ] Extend resume extraction to contact, education, experience, and projects.
 - [x] Job Agent: normalize, dedupe, persist live jobs with stable DB IDs, cache
   with TTL, and rank deterministically.
-- [x] Document Agent: local-LLM cover note when available, deterministic fallback.
+- [x] Document Agent: cover note and role-targeted resume draft in one request when
+  available, deterministic fallback. Both outputs pass a grounding guard.
 - [ ] Fact-to-source citations and user editing for generated content.
 - [x] Interview Agent: state machine with follow-ups and a transcript.
 - [x] Orchestrator: server-side per-run trace with provider/model metadata; public traces sanitized.
@@ -103,7 +108,7 @@ and a hard approval gate.
 
 ### P2 - Stretch
 
-- Email/calendar reminders.
+- Email reminders (calendar deadline export already ships).
 - Browser-extension autofill behind approval.
 - RAG over job descriptions.
 - Model routing and a cost dashboard.

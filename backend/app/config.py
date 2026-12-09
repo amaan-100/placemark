@@ -84,8 +84,11 @@ class Settings(BaseSettings):
     llm_daily_request_limit: int = 180
     ollama_base_url: str = "http://127.0.0.1:11434"
     ollama_model: str = "qwen2.5-coder:7b"
-    llm_timeout_seconds: float = 60.0
+    llm_timeout_seconds: float = 120.0
     llm_max_tokens: int = 600
+    # The cover note and the tailored resume come back in one response, so
+    # this budget has to cover both documents plus the model's own reasoning.
+    llm_document_max_tokens: int = 4000
     llm_context_tokens: int = 8192
     llm_temperature: float = 0.2
 

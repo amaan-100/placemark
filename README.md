@@ -1,7 +1,7 @@
 # Placemark
 
 An approval-gated, multi-agent placement assistant. Upload a resume, search and
-rank jobs, draft a tailored application, approve it explicitly, and practice an
+rank jobs, draft an application, approve it explicitly, and practice an
 interview.
 
 ## Agents
@@ -15,6 +15,9 @@ interview.
   rubric-based feedback, using the configured LLM provider when available.
 - Application Agent — enforces the approval gate and records an audit trail.
 - Placement Orchestrator — coordinates the agents and stores an agent trace.
+
+The ICS deadline export is not an agent, but it is recorded in the trace under
+the `calendar` identity.
 
 ## Approval safety
 
@@ -31,8 +34,9 @@ PyMuPDF, Ollama or an OpenAI-compatible gateway; React, TypeScript, Vite.
 ## LLM providers
 
 The app uses the configured LLM provider for resume summaries, cover notes,
-interview questions, and answer feedback. Every generation has a deterministic
-fallback, so the demo still works when the provider is unavailable.
+tailored resume drafts, interview questions, and answer feedback. Every
+generation has a deterministic fallback, so the demo still works when the
+provider is unavailable.
 
 ### Local Ollama
 
@@ -117,6 +121,50 @@ npm run build
 npm run preview
 ```
 
+### Brand assets
+
+The mark (four corner brackets around one solid square) is defined once, in
+`frontend/src/lib/mark.json`. `src/components/Brand.tsx` renders it in the two
+headers, `public/favicon.svg` uses the same path data, and the touch icon and
+social preview card are rasterised from it:
+
+```bash
+npm run brand:assets
+```
+
+This rewrites `public/apple-touch-icon.png` (180×180) and `public/og.png`
+(1200×630). It needs Playwright, which is already a dev dependency.
+
+### Tailwind's source list is explicit
+
+`frontend/src/index.css` uses `@import "tailwindcss" source(none)` and then
+declares what to scan:
+
+```css
+@source "../index.html";
+@source "./**/*.{ts,tsx}";
+```
+
+This is deliberate. Tailwind's automatic detection otherwise walks the whole
+project folder, including `dist/` and the design gate's `.taste-skill/` output.
+Those hold built CSS with escaped class names (`.focus\:outline-none:focus`),
+which Tailwind reads back as classes to generate — so a rule deleted from the
+source reappears in the next build through the output that quoted it. If you add
+a file that carries Tailwind classes, add it to the `@source` list too.
+
+### Keyboard focus
+
+Focus is always visible and always where the user can see it:
+
+- `:focus-visible` draws a 2px vermilion ring, and `* { outline-color:
+  var(--color-accent) }` declares the colour up front so `transition-colors`
+  cannot fade the ring in from the button's own text colour.
+- `src/utils/focus-scroll.ts` scrolls a focused control into view **instantly**.
+  The page scrolls smoothly for anchors, but a smooth scroll on focus would
+  leave the focused control off-screen for about a second.
+- `Reveal` reveals a block immediately when focus enters it, so a control inside
+  a scroll-reveal block is never focused while still at opacity 0.
+
 ## Verify the full flow
 
 1. Start the configured LLM provider, the backend, and the frontend. Open
@@ -169,12 +217,20 @@ Copy `backend/.env.example` and adjust as needed. Useful settings:
 | `LLM_DAILY_REQUEST_LIMIT` | `180` | Local per-process cloud generation cap; `0` disables |
 | `OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Local Ollama server |
 | `OLLAMA_MODEL` | `qwen2.5-coder:7b` | Local model used for generation |
-| `LLM_TIMEOUT_SECONDS` | `60` | Per-request LLM timeout |
+| `LLM_TIMEOUT_SECONDS` | `120` | Per-request LLM timeout |
 | `LLM_MAX_TOKENS` | `600` | Maximum generated tokens |
+| `LLM_DOCUMENT_MAX_TOKENS` | `4000` | Token budget for the cover note + tailored resume in one response |
 | `LLM_CONTEXT_TOKENS` | `8192` | Ollama context window |
 | `MAX_UPLOAD_BYTES` | `8388608` | PDF upload limit |
 | `RATE_LIMIT_REQUESTS` | `120` | General API requests per window |
 | `RATE_LIMIT_UPLOAD_REQUESTS` | `12` | Resume uploads per window |
+
+Frontend variables (Vite only exposes `VITE_`-prefixed values):
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `VITE_API_URL` | `http://127.0.0.1:8000/api` | Backend API base URL |
+| `VITE_SITE_URL` | `https://place-mark.vercel.app` | Absolute origin baked into the `og:`/`twitter:` tags |
 
 ## API overview
 
@@ -262,7 +318,7 @@ origin manually.
   generation at `LLM_DAILY_REQUEST_LIMIT` per backend process; use a shared counter
   before running multiple workers because Requesty's free tier is limited to 200
   requests per day.
-- Export approved drafts and add email/calendar reminders next.
+- Export approved drafts to PDF or `.docx` next; calendar deadline export already ships.
 - See [docs/plan.md](docs/plan.md) for the full production roadmap.
 
 ## Job sources

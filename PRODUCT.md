@@ -26,14 +26,14 @@ Students work in a browser with a text-based PDF resume. They search live job li
 
 - PDF resume upload, text extraction, grounded skills, and an optional AI summary.
 - Live job search through Jobicy with relevance filtering, caching, and a mock fallback.
-- Tailored resumes and cover notes, with invented claims rejected by a grounding guard.
+- A role-specific cover note and a role-targeted resume draft, with invented claims rejected by a grounding guard. Both are written against the listing: the cover note is a short letter for the role, and the resume draft reorders the candidate's sections and entries so the matching work comes first, drops what the posting has nothing to do with, and re-summarises around the skills the two documents share. Every generated line has to trace back to the uploaded resume.
 - Server-enforced approval before an application is marked approved; no automatic submission.
-- Single-question interview practice with rubric-based feedback and score.
-- Anonymous, session-scoped workspaces with no user accounts.
+- Multi-turn interview practice with rubric-based feedback and score.
+- Session-scoped workspaces; signing in is optional and keeps the workspace across devices.
 - Agent traces expose latency, AI/fallback state, and tool actions without revealing provider details.
 - Generation uses a server-side AI integration; provider and model configuration stay out of consumer responses and UI.
-- Interview practice is one question at a time, not a multi-turn state machine.
-- Generated content is not yet fact-cited or user-editable.
+- Drafts are editable, and any edit — before or after approval — returns the draft to pending.
+- Grounding is enforced by a pattern guard, not by per-claim citations.
 - No Docker, CI, or seeded demo script is set up yet.
 
 ## Brand Commitments

@@ -4,8 +4,7 @@ An honest inventory of what Placemark does not do yet, what we know is weak, and
 what we would build next. Written deliberately rather than discovered by a judge:
 knowing the boundaries of your own system is part of building it properly.
 
-There is **no deployment or commit associated with this file** — it exists to
-record intent.
+This file was added in a dedicated commit. It exists to record intent.
 
 ---
 
@@ -15,14 +14,19 @@ Shipped and verified on `main`:
 
 - Resume parsing with grounded, validated skill extraction
 - Live job search (Jobicy + RemoteOK) with ranking and mock fallback
-- Per-job resume draft + cover note, grounded in resume facts
+- Per-job cover note + role-targeted resume draft, grounded line by line
 - Server-enforced approval gate with a full audit trail
 - Deadline tracking with ICS calendar export (3-day and 1-day alarms)
 - In-app deadline reminders with per-situation dismissal
 - Mock interviews with a weighted rubric and weak-area tracking
 - Accounts with cross-device sessions (Neon Managed Better Auth)
 - Workspace and account deletion, 30-day anonymous retention
-- **80 backend tests**, live on Render + Vercel + Neon
+- **103 backend tests**, live on Render + Vercel + Neon
+- A drawn brand mark — one SVG geometry behind the tab icon, both headers, the
+  touch icon and the social preview card
+- Keyboard focus that is always visible: every tab stop shows a vermilion ring
+  at once, and the focused control is scrolled into view rather than fading in
+  behind a smooth scroll
 
 This document covers what is *not* in the list above.
 
@@ -36,7 +40,7 @@ This document covers what is *not* in the list above.
 optionally triggers deploy hooks. It does not run `pytest` or `npm run build`.
 
 **Why it matters:** a commit that breaks tests or fails to compile currently
-reaches production unchallenged. The 80-test suite only protects us if something
+reaches production unchallenged. The 103-test suite only protects us if something
 runs it.
 
 **Fix:** add a `test` job that installs dependencies, runs `pytest -q` and
@@ -159,7 +163,37 @@ entry. No submission endpoint — the student marks it themselves.
 
 **Fix:** a download that bundles the approved cover note and resume draft.
 
-### 2.4 PDF extraction robustness
+### 2.4 The resume draft is re-targeted, but the guard is pattern-based
+
+**What:** the Document Agent now writes a genuinely role-targeted resume. It
+reorders the sections and the entries inside them so the work that matches the
+posting comes first, drops entries with nothing to do with the posting, rewrites
+the summary around the skills the two documents share, and tightens the wording.
+Every line goes through a grounding guard first: numbers, named entities, and
+skills have to exist in the uploaded resume, and the skills that make the
+candidate relevant to the job have to survive the rewrite. A line that cannot be
+proven is dropped rather than repaired, and if the rewrite loses the job-relevant
+skills entirely the deterministic draft is used instead.
+
+**What is still weak:** the guard is pattern-based, not semantic. It knows the
+shapes of invented experience — invented years, percentages, employers,
+certifications, "led a team" — and it checks every number, named entity, and
+skill against the source. It does not understand meaning, so a rewritten line
+that preserves every checked fact while changing what it says would pass. The
+guard also drops a line rather than editing it, which means a good line can be
+lost over one word it cannot place; when that happens the deterministic summary
+takes its place so the draft still names the role.
+
+**Why it matters:** the pitch deck says the Document Agent drafts "a
+job-specific cover note and tailored resume". Both are tailored now. The honest
+claim is that the output is *checkable* line by line, not that it is proven
+true.
+
+**Fix, for real:** a semantic check — an embedding or an LLM judge that compares
+each generated claim against the source sentence it came from — replacing the
+pattern list. The pattern guard stays as the cheap first pass.
+
+### 2.5 PDF extraction robustness
 
 **What:** PyMuPDF extracts a flat text stream. Multi-column and table-based
 resumes — common in campus placement — can interleave text unpredictably.
@@ -174,20 +208,30 @@ column-aware extraction if the tests show it is needed.
 
 ## 3. Polish
 
-### 3.1 No social preview image
+### 3.1 A preview deployment still advertises the production card
 
-**What:** `frontend/index.html` has no `og:image`, and `public/` contains only
-`favicon.svg` and a font licence. `apple-touch-icon` is also missing.
+**What:** the social preview now ships — `public/og.png` (1200×630),
+`public/apple-touch-icon.png` (180×180) and the matching `og:`/`twitter:` tags.
+The absolute origin comes from `VITE_SITE_URL` (default
+`https://place-mark.vercel.app`), so the tags follow the deployment rather than
+being pasted into the HTML.
 
-**Why it matters:** a link shared on WhatsApp, LinkedIn, or Slack shows no
-preview card — a visible quality signal to anyone who sees the project second-hand.
+What remains: a Vercel **preview** deployment is not automatically given its own
+`VITE_SITE_URL`, so it still points its preview card at the production origin.
+That is correct for a card meant to show the product, but it is a deliberate
+choice, not an accident — set `VITE_SITE_URL` on the preview if a
+deployment-specific card is wanted.
 
-**Fix:** a 1200×630 OG image, a 180×180 apple-touch-icon, and the corresponding
-meta tags.
+**Why it matters:** small, and it is a silent failure in exactly the place a
+judge is most likely to look — the link preview.
 
-### 3.2 Single 671 KB JavaScript chunk
+**Fix:** done, apart from the per-preview env var above. The PNGs are generated
+by `npm run brand:assets` from the mark geometry in `frontend/src/lib/mark.json`,
+so they are reproducible rather than mystery binaries.
 
-**What:** the build emits one JS bundle (671 KB raw, 205 KB gzipped) with no
+### 3.2 Single JavaScript chunk
+
+**What:** the build emits one JS bundle (~660 KB raw, ~200 KB gzipped) with no
 code splitting or lazy loading.
 
 **Why it matters:** fine on campus wifi, slow on a phone on mobile data, which is
@@ -206,6 +250,51 @@ for a placement tool, but it is a real gap.
 
 **Fix:** enable email verification using OTP — the shared Neon mailer supports
 OTP but not verification links.
+
+### 3.4 A deleted Tailwind rule kept coming back
+
+**What:** Tailwind's automatic content detection scanned the whole project
+folder, which includes `dist/` and the design gate's own `.taste-skill/` output.
+Those hold built CSS containing escaped class names — `.focus\:outline-none:focus` —
+which Tailwind read back as a class to generate. A rule deleted from the source
+reappeared in the next build through the output that had quoted it.
+
+**Why it matters:** it is a silent build-time lie. The source said one thing, the
+stylesheet said another, and the stylesheet won. A rule that had been removed for
+an accessibility reason (it suppressed the focus outline) was still shipping.
+
+**Fix:** done. `frontend/src/index.css` now uses `@import "tailwindcss" source(none)`
+with an explicit `@source` list — `../index.html` and `./**/*.{ts,tsx}` — so only
+the app's own source is scanned. The 25 classes the stale scan had been inventing
+were verified unused before the list was narrowed.
+
+### 3.5 Keyboard focus could land on something invisible
+
+**What:** three separate problems, all in the same area:
+
+1. Tailwind's `transition-colors` also transitions `outline-color`, so a focused
+   button faded its ring in from the button's own text colour — white on cream,
+   invisible, for the length of the transition.
+2. `focus:outline-none` on `<main>`, the step heading and the dialog panels
+   removed the outline outright, with no `focus-visible` counterpart.
+3. The page scrolls smoothly (`html { scroll-behavior: smooth }`), and the
+   browser honours that when it brings a newly focused element into view. The
+   scroll took about a second, and for that whole second the focused control was
+   off-screen. Blocks that fade in on scroll were also still at opacity 0.
+
+**Why it matters:** this is the app's main interaction and the whole product is a
+form. A keyboard user who cannot see the focus is lost.
+
+**Fix:** done. `* { outline-color: var(--color-accent) }` declares the colour up
+front so the ring lands on the first painted frame; the unconditional
+`outline-none` classes are gone, so the global `:focus-visible` ring applies to
+everything; `frontend/src/utils/focus-scroll.ts` scrolls a focused control into
+view instantly, leaving smooth scrolling for anchors; and `Reveal` reveals a
+block immediately when focus enters it.
+
+Verified in-browser: every tab stop shows a 2px vermilion ring at full opacity,
+inside the viewport, on the first frame; a mouse-driven step change shows no
+ring, a keyboard-driven one does.
 
 ---
 
@@ -259,6 +348,27 @@ collaboration. Out of scope for a student-facing tool.
 
 ---
 
+## 5. Pitch deck vs. code
+
+The deck (`PlaceMark — Pitch Deck.pdf`) is accurate on every core claim, but
+two statements are now stale. Nothing here is a lie in the product; they are
+places where the code moved ahead of the slide.
+
+| Deck says | Code does |
+| --- | --- |
+| "Five agents, one orchestrator" | Correct — `PlacementOrchestrator` holds five agents: Resume, Job, Document, Interview, and Application. The Application Agent is the approval gate; it enforces the server-side approval requirement rather than producing text, so it shows up in the approval queue and the audit trail instead of the trace drawer. The trace shows the four that do the work, plus a "Calendar export" identity for the ICS export, which is not an agent. |
+| "Email and calendar reminders" (listed as next) | Calendar reminders and ICS export ship today. Only email is still ahead. |
+| "Drafts a job-specific cover note and tailored resume" | Correct — both documents are tailored to the posting now. The cover note is written for the role; the resume draft is reordered, trimmed, and re-summarised around the job's skills, under a line-level grounding guard. See 2.4. |
+
+The deck also does not mention optional accounts or calendar export, both of
+which are live. Its "Multi-turn interview" claim is correct — that shipped.
+
+Two smaller notes: the deck writes the name "PlaceMark", the code and the
+design system use "Placemark"; and the deck's cover reads "AgentX Hackathon ·
+PS-06", which is the event name rather than the product name.
+
+---
+
 ## Suggested order
 
 If work resumes on this project, the sequence that adds the most value per hour:
@@ -268,6 +378,8 @@ If work resumes on this project, the sequence that adds the most value per hour:
 3. **Sign-in warning for the orphan case** — removes silent data loss
 4. **OG image and icons** — cheap, visible
 5. **APPLIED status** — completes the tracking story
-6. **Error tracking** — observability before any further growth
+6. **Semantic grounding check** — the pattern guard is the weak link in the
+   tailored resume (see 2.4)
+7. **Error tracking** — observability before any further growth
 
 Everything beyond that is genuine but lower urgency.

@@ -40,4 +40,6 @@ services:
       - key: LLM_DAILY_REQUEST_LIMIT
         value: "180"
       - key: LLM_TIMEOUT_SECONDS
-        value: "60"
+        value: "120"
+      - key: LLM_DOCUMENT_MAX_TOKENS
+        value: "4000"

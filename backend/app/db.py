@@ -1,5 +1,4 @@
 from collections.abc import Generator
-from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
@@ -8,7 +7,6 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from .config import BASE_DIR, settings
-from .models import Base
 
 _is_sqlite = settings.database_url.startswith("sqlite")
 _is_postgres = settings.database_url.startswith("postgresql")
@@ -58,17 +56,7 @@ def run_migrations() -> None:
     command.upgrade(config, "head")
 
 
-def create_schema() -> None:
-    Base.metadata.create_all(bind=engine)
-
-
 def check_db() -> bool:
     with engine.connect() as connection:
         connection.execute(text("SELECT 1"))
     return True
-
-
-def database_path() -> Path | None:
-    if not _is_sqlite or settings.database_url == "sqlite:///:memory:":
-        return None
-    return Path(settings.database_url.removeprefix("sqlite:///"))

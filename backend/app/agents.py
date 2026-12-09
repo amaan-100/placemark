@@ -2,12 +2,15 @@ import re
 from typing import Any
 
 from .config import settings
+from .grounding import clean_cover as _clean_cover
+from .grounding import traceable_resume
 from .providers.llm import complete_json, complete_text, fallback_meta
 from .tools import (
     RUBRIC_WEIGHTS,
     deterministic_document,
     evaluate_answer,
     interview_question,
+    merge_deterministic_summary,
     next_interview_question,
     non_aspirational_text,
     rank_jobs,
@@ -25,9 +28,9 @@ RESUME_SYSTEM = (
 )
 
 DOCUMENT_SYSTEM = (
-    "You write concise, truthful application cover notes. Use only facts "
-    "explicitly present in the candidate's resume. Never invent experience, "
-    "metrics, degrees, or skills. Return plain text only."
+    "You write truthful application documents. Use only facts explicitly "
+    "present in the candidate's resume. Never invent experience, metrics, "
+    "degrees, or skills. Return only valid JSON."
 )
 
 QUESTION_SYSTEM = (
@@ -83,42 +86,6 @@ def _clean_summary(payload: dict[str, Any]) -> str | None:
     if not 30 <= len(cleaned) <= 500:
         return None
     return cleaned
-
-
-UNSUPPORTED_CLAIM_PATTERNS = (
-    r"\b\d+(?:\.\d+)?\+?\s*(?:years?|yrs?|months?|%|percent)\b",
-    r"\bprevious (?:role|position|job)\b",
-    r"\b(?:led|managed|increased|reduced|improved|achieved|awarded|certified|promoted)\b",
-    r"\bcertification\b",
-    r"\bmission\b",
-    r"\bexpert\b",
-)
-
-
-def _unsupported_claim(text: str, resume: str) -> str | None:
-    low_resume = resume.lower()
-    for pattern in UNSUPPORTED_CLAIM_PATTERNS:
-        for match in re.finditer(pattern, text, re.IGNORECASE):
-            claim = match.group(0).lower()
-            if claim not in low_resume:
-                return claim
-    return None
-
-
-def _clean_cover(value: str, resume: str) -> str | None:
-    text = value.strip().strip("`").strip().strip('"').strip()
-    marker = text.lower().find("dear hiring team")
-    if marker == -1:
-        return None
-    text = text[marker:].strip()
-    text = re.sub(r"\n{3,}", "\n\n", text)
-    if not 80 <= len(text) <= 3500:
-        return None
-    if re.search(r"\[(?:company|role|name|date)[^\]]*\]", text, re.IGNORECASE):
-        return None
-    if _unsupported_claim(text, resume):
-        return None
-    return text
 
 
 def _clean_question(value: str) -> str | None:
@@ -199,32 +166,70 @@ class ResumeAgent:
 
 
 class JobAgent:
-    def run(self, jobs: list[dict], resume: str, goal: str) -> list[dict]:
-        return rank_jobs(jobs, resume_facts(resume)["skills"], goal)
+    """Ranks fetched listings against the grounded skills on the resume."""
+
+    def rank(
+        self,
+        jobs: list[dict],
+        skills: list[str],
+        goal: str,
+        location: str | None = None,
+    ) -> list[dict]:
+        return rank_jobs(jobs, skills, goal, location)
 
 
 class DocumentAgent:
+    """Writes the two documents a candidate sends with an application.
+
+    Both documents are written against one job listing and one resume, in one
+    request. The cover note is a short letter; the resume draft is the
+    candidate's own resume reordered and tightened for this role. Every claim
+    either way has to trace back to the resume.
+    """
+
     async def draft(
         self,
         resume: str,
         job: dict,
     ) -> tuple[str, str, dict[str, Any]]:
-        resume_draft, fallback_cover = deterministic_document(resume, job)
+        fallback_resume, fallback_cover = deterministic_document(resume, job)
         if not settings.llm_enabled:
-            return resume_draft, fallback_cover, fallback_meta("disabled")
+            return fallback_resume, fallback_cover, fallback_meta("disabled")
 
         prompt = (
-            "Write a concise cover note in three short paragraphs.\n"
-            'Start exactly with "Dear Hiring Team," and end with "Sincerely," '
-            "followed by the candidate's name only if it appears in the resume.\n"
-            "Use only facts explicitly present in the resume below.\n"
-            "Never add years of experience, previous job titles, employers, "
+            "You write the two documents a candidate sends with a job "
+            "application.\n"
+            'Return a JSON object with exactly two string keys: "cover_note" '
+            'and "resume_draft".\n\n'
+            "The cover note:\n"
+            "- Three short paragraphs.\n"
+            '- Start exactly with "Dear Hiring Team," and end with "Sincerely," '
+            "followed by the candidate's name only if it appears in the resume.\n\n"
+            "The resume draft:\n"
+            "- The candidate's resume, rewritten to target this job.\n"
+            "- Use only facts explicitly present in the resume below. Never add "
+            "an employer, date, degree, metric, certification, award, project, "
+            "or skill that is not there.\n"
+            "- Keep the candidate's real name, contact details, and education.\n"
+            "- Lead with a short summary that names the skills from the resume "
+            "that match this job.\n"
+            "- Reorder the experience and projects so the ones that match the "
+            "job's skills come first.\n"
+            "- Tighten the wording of each line. Keep the candidate's meaning "
+            "and every fact in it.\n"
+            "- Drop lines that have nothing to do with this job.\n"
+            "- Keep the section headings: Summary, Experience, Projects, "
+            "Skills, Education.\n"
+            "- Use plain newlines in the strings. No markdown, no bullet "
+            "characters, no placeholders.\n\n"
+            "Rules for both documents:\n"
+            "- Never add years of experience, previous job titles, employers, "
             "metrics, certifications, awards, or company mission claims.\n"
-            "You may mention the target job title, company, and required skills, "
-            "but do not claim the candidate has experience they do not have.\n"
-            "Do not count words, discuss these constraints, or explain your "
-            "process. Return only the final cover note without markdown or "
-            "placeholders.\n\n"
+            "- You may mention the target job title, company, and required "
+            "skills, but do not claim the candidate has experience they do not "
+            "have.\n"
+            "- Do not count words, discuss these rules, or explain your "
+            "process.\n\n"
             f"JOB TITLE: {job.get('title', '')}\n"
             f"COMPANY: {job.get('company', '')}\n"
             f"LOCATION: {job.get('location', '')}\n"
@@ -232,18 +237,49 @@ class DocumentAgent:
             f"JOB DESCRIPTION:\n{(job.get('description') or '')[:1500]}\n\n"
             f"RESUME FACTS (verbatim):\n{resume[:12000]}"
         )
-        cover, meta = await complete_text(DOCUMENT_SYSTEM, prompt, max_tokens=600)
-        if not cover:
-            return resume_draft, fallback_cover, meta
+        payload, meta = await complete_json(
+            DOCUMENT_SYSTEM,
+            prompt,
+            max_tokens=settings.llm_document_max_tokens,
+        )
+        if not payload:
+            return fallback_resume, fallback_cover, meta
 
-        cleaned = _clean_cover(cover, resume)
-        if not cleaned:
-            return resume_draft, fallback_cover, {
-                **meta,
-                "used": False,
-                "error": "invalid_output",
-            }
-        return resume_draft, cleaned, meta
+        cover = payload.get("cover_note")
+        cleaned_cover = _clean_cover(cover, resume) if isinstance(cover, str) else None
+        cover_used = cleaned_cover is not None
+        if not cleaned_cover:
+            cleaned_cover = fallback_cover
+
+        tailored = payload.get("resume_draft")
+        grounded_resume = (
+            traceable_resume(tailored, resume, job)
+            if isinstance(tailored, str)
+            else None
+        )
+        resume_used = grounded_resume is not None
+        if not grounded_resume:
+            grounded_resume = fallback_resume
+        else:
+            # The guard may reject the model's summary line for a word it
+            # cannot trace. The deterministic summary takes its place so the
+            # draft still says what the role is.
+            grounded_resume = merge_deterministic_summary(
+                grounded_resume, fallback_resume
+            )
+
+        return grounded_resume, cleaned_cover, {
+            **meta,
+            "used": cover_used and resume_used,
+            "cover": {
+                "used": cover_used,
+                "error": None if cover_used else "invalid_output",
+            },
+            "resume": {
+                "used": resume_used,
+                "error": None if resume_used else "invalid_output",
+            },
+        }
 
 
 class InterviewAgent:

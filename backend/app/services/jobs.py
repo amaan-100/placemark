@@ -3,10 +3,10 @@ from datetime import timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..agents import orchestrator
 from ..config import settings
 from ..models import Job, Resume, utcnow
 from ..providers.jobs import fetch_jobs
-from ..tools import rank_jobs
 
 
 def _cache_cutoff():
@@ -117,7 +117,7 @@ def _ranked_payload(
         }
         for job in rows
     ]
-    return rank_jobs(payload, skills, query, location or None)
+    return orchestrator.jobs.rank(payload, skills, query, location or None)
 
 
 async def search_jobs(
