@@ -2,13 +2,18 @@ import type { Trace } from '../api/types';
 
 export type AgentId = 'resume' | 'job' | 'document' | 'interview' | 'calendar' | 'system';
 
-export const AGENT_META: Record<AgentId, { name: string; short: string; color: string }> = {
-  resume: { name: 'Resume Agent', short: 'RES', color: '#2F5D3A' },
-  job: { name: 'Job Agent', short: 'JOB', color: '#C23B0A' },
-  document: { name: 'Document Agent', short: 'DOC', color: '#7A4E1F' },
-  interview: { name: 'Interview Agent', short: 'INT', color: '#3E4A6B' },
-  calendar: { name: 'Calendar Agent', short: 'CAL', color: '#5B3A72' },
-  system: { name: 'Session', short: 'SYS', color: '#57503F' },
+/**
+ * Agent identity colours. Everything sits inside the warm paper ramp except
+ * the two that mean something: moss for work that succeeded, vermilion for
+ * the job search that the student triggered.
+ */
+export const AGENT_META: Record<AgentId, { name: string; color: string }> = {
+  resume: { name: 'Resume Agent', color: '#2F5D3A' },
+  job: { name: 'Job Agent', color: '#C23B0A' },
+  document: { name: 'Document Agent', color: '#7A5208' },
+  interview: { name: 'Interview Agent', color: '#3E3A31' },
+  calendar: { name: 'Calendar export', color: '#57503F' },
+  system: { name: 'Session', color: '#8A8069' },
 };
 
 export function toAgentId(value: string): AgentId {

@@ -58,7 +58,7 @@ export function SessionTag({
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-label={email ? `Account: ${email}` : "Account: no account needed"}
-        className="flex min-h-[44px] max-w-[220px] items-center gap-1.5 rounded-[3px] font-mono text-[11px] uppercase tracking-[0.08em] text-inksoft hover:text-ink"
+        className="flex min-h-[44px] max-w-[220px] items-center gap-1.5 rounded-[3px] font-mono text-[11px] text-inksoft hover:text-ink"
       >
         <UserRound className="h-4 w-4 shrink-0" aria-hidden="true" />
         <span className="hidden truncate sm:inline">{label}</span>
@@ -75,7 +75,7 @@ export function SessionTag({
             transition={{ duration: 0.2, ease: EASE }}
             className="fixed inset-x-3 top-[68px] z-[70] max-h-[calc(100dvh-88px)] overflow-y-auto rounded-[4px] border-2 border-ink bg-card p-3 shadow-[4px_4px_0_#16130E] sm:absolute sm:inset-x-auto sm:left-0 sm:top-full sm:mt-1 sm:max-h-none sm:w-72 sm:overflow-visible"
           >
-            <p className="font-mono text-[10px] uppercase tracking-wider text-inksoft">
+            <p className="font-mono text-[11px] text-inksoft">
               {email ? "Signed in" : "This session"}
             </p>
 

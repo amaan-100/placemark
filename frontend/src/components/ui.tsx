@@ -1,5 +1,5 @@
 import { motion, useReducedMotion } from 'framer-motion';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { cn } from '../utils/cn';
 
 export const EASE = [0.22, 1, 0.36, 1] as const;
@@ -8,28 +8,45 @@ export function Reveal({
   children,
   delay = 0,
   className,
+  as = 'div',
 }: {
   children: ReactNode;
   delay?: number;
   className?: string;
+  /** Render as a list item so <ol>/<ul> keep their semantics. */
+  as?: 'div' | 'li';
 }) {
   const reduce = useReducedMotion();
-  return (
-    <motion.div
-      className={className}
-      initial={reduce ? false : { opacity: 0, y: 22 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, margin: '-60px' }}
-      transition={{ duration: 0.7, delay, ease: EASE }}
-    >
-      {children}
-    </motion.div>
-  );
+  // A keyboard user can tab into a block that has not scrolled into view yet.
+  // Left as-is, the focused control would sit at opacity 0 for as long as the
+  // smooth scroll takes, so focus would land on something nobody can see.
+  // `forced` reveals the block immediately whenever focus enters it.
+  const [forced, setForced] = useState(false);
+  const motionProps = {
+    className,
+    initial: reduce ? false : { opacity: 0, y: 22 },
+    animate: forced ? { opacity: 1, y: 0 } : undefined,
+    whileInView: { opacity: 1, y: 0 },
+    viewport: { once: true, margin: '-60px' },
+    onFocus: () => setForced(true),
+    transition: forced
+      ? { duration: 0, ease: EASE }
+      : { duration: 0.7, delay, ease: EASE },
+  };
+  if (as === 'li') {
+    return <motion.li {...motionProps}>{children}</motion.li>;
+  }
+  return <motion.div {...motionProps}>{children}</motion.div>;
 }
 
+/**
+ * Small monospace meta text. Sentence case and open tracking on purpose: a
+ * tracked uppercase label at this size reads as machine output, not as a
+ * ledger. Genuine stamps set their own uppercase via `.stamp`.
+ */
 export function Mono({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <span className={cn('font-mono text-[11px] tracking-[0.08em] uppercase', className)}>
+    <span className={cn('font-mono text-[11px] tracking-[0.01em] tabular-nums', className)}>
       {children}
     </span>
   );
@@ -66,7 +83,7 @@ export function Btn({
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[3px] px-5 py-3 text-sm font-semibold transition-all duration-150 disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none active:translate-y-[1px]',
+        'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[3px] px-5 py-3 text-sm font-semibold transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none active:translate-y-[1px]',
         styles,
         className,
       )}
@@ -93,7 +110,7 @@ export function Chip({
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium',
+        'inline-flex items-center gap-1.5 rounded-[3px] border px-2.5 py-1 text-xs font-medium',
         tones,
       )}
     >
@@ -119,7 +136,7 @@ export function ScoreBar({ score, className }: { score: number; className?: stri
           transition={{ duration: 0.9, ease: EASE, delay: 0.15 }}
         />
       </div>
-      <span className="font-mono text-xs font-semibold">{clamped}</span>
+      <span className="font-mono text-xs font-semibold tabular-nums">{clamped}</span>
     </div>
   );
 }

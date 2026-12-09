@@ -122,7 +122,7 @@ export function StepApprove({
         title="Approve"
         sub={
           selectedJob
-            ? `Drafting for ${selectedJob.title} at ${selectedJob.company}. The draft enters a pending state and stops there until you approve it.`
+            ? `Draft for ${selectedJob.title} at ${selectedJob.company}.`
             : 'The Document Agent drafts a cover note and resume draft for one role. Nothing is sent anywhere.'
         }
       />
@@ -163,7 +163,7 @@ export function StepApprove({
               </div>
             </div>
           </div>
-          <p className="mt-6 font-mono text-[11px] uppercase tracking-wider text-inksoft">
+          <p className="mt-6 text-[13px] text-inksoft">
             Checking every claim against resume facts
           </p>
         </div>
@@ -211,9 +211,7 @@ export function StepApprove({
               <span className="stamp px-3 py-1.5 font-mono text-xs font-semibold uppercase text-moss">
                 Approved · Not sent
               </span>
-            ) : (
-              <Chip tone="amber">Awaiting decision</Chip>
-            )}
+            ) : null}
           </div>
 
           <div className="grid gap-6 xl:grid-cols-2">
@@ -264,20 +262,12 @@ export function StepApprove({
           <div className="rounded-[6px] border border-line bg-paper2/70 p-5">
             <Mono className="text-inksoft">Grounding check</Mono>
             <p className="mt-2 text-sm leading-relaxed">
-              Every claim above should trace to a fact extracted in Step 01. If you cannot trace
-              something to your resume, edit it out before approving.{' '}
-              {fallback
-                ? 'Fallback mode: wording is template-based; facts are unchanged.'
-                : 'AI-assisted mode: wording is generated; facts are unchanged.'}
+              Every claim above should trace to a fact from Step 01. Edit out anything you cannot
+              trace.
             </p>
           </div>
 
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <p className="max-w-md text-sm text-inksoft">
-              {approved
-                ? 'Decision recorded. Copy the documents when you are ready to apply yourself — or practice first.'
-                : 'Review both documents. Approval is a deliberate handoff — it records your decision and never submits anything.'}
-            </p>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
             <div className="flex flex-col-reverse gap-3 sm:flex-row">
               <Btn variant="ghost" onClick={onBack}>
                 <ArrowLeft className="h-4 w-4" /> Back
@@ -297,12 +287,7 @@ export function StepApprove({
       )}
 
       <div className="mt-12 border-t border-line pt-6">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Mono className="text-inksoft">Approval queue</Mono>
-          <Mono className="text-inksoft">
-            {queue.length} draft{queue.length === 1 ? '' : 's'} in this session
-          </Mono>
-        </div>
+        <Mono className="text-inksoft">Approval queue</Mono>
 
         {queue.length === 0 ? (
           <p className="mt-4 text-sm leading-relaxed text-inksoft">

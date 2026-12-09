@@ -32,10 +32,6 @@ export function parseDeadline(value: string | null | undefined): Date | null {
   return normalized;
 }
 
-export function startOfToday(now: Date = new Date()): Date {
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
-}
-
 function localMidnight(date: Date): number {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
 }
@@ -74,10 +70,6 @@ export function deadlineState(value: string | null | undefined, now?: Date): Dea
     day: 'numeric',
   }).format(date);
   return { kind: 'later', days, label: `Apply by ${formatted}`, date };
-}
-
-export function formatDeadline(value: string | null | undefined, now?: Date): string {
-  return deadlineState(value, now).label;
 }
 
 export function isDueSoon(

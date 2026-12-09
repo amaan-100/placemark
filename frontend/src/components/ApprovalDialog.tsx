@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Loader2, ShieldCheck, X } from 'lucide-react';
 import type { Application, ApplicationUpdate } from '../api/types';
-import { Btn, Chip, EASE, Mono } from './ui';
+import { Btn, Chip, EASE } from './ui';
 
 export type DraftValues = {
   resume_draft: string;
@@ -185,14 +185,13 @@ export function ApprovalDialog({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={reduce ? undefined : { opacity: 0, y: 24, scale: 0.98 }}
             transition={{ duration: 0.45, ease: EASE }}
-            className="relative flex max-h-[92vh] w-full max-w-2xl flex-col overflow-y-auto rounded-t-[6px] border border-ink bg-card shadow-[0_24px_60px_rgba(22,19,14,0.35)] outline-none sm:rounded-[6px]"
+            className="relative flex max-h-[92vh] w-full max-w-2xl flex-col overflow-y-auto rounded-t-[6px] border border-ink bg-card shadow-[0_24px_60px_rgba(22,19,14,0.35)] sm:rounded-[6px]"
           >
             <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b-2 border-ink bg-card px-6 py-5 sm:px-8">
               <div>
-                <Mono className="text-accentdark">Step 03 — Approval gate</Mono>
                 <h2
                   id="approval-title"
-                  className="mt-1 font-display text-2xl font-semibold leading-tight sm:text-3xl"
+                  className="font-display text-2xl font-semibold leading-tight sm:text-3xl"
                 >
                   Record your decision.
                 </h2>
@@ -214,25 +213,13 @@ export function ApprovalDialog({
             </div>
 
             <div className="px-6 py-6 sm:px-8">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="rounded-[4px] border border-moss/40 bg-mossbg/60 p-4">
-                  <p className="flex items-center gap-2 text-sm font-semibold text-moss">
-                    <ShieldCheck className="h-4 w-4" /> What approval does
-                  </p>
-                  <ul className="mt-2 space-y-1.5 text-[13px] leading-relaxed text-ink">
-                    <li>· Records your decision in this session, with a timestamp.</li>
-                    <li>· Marks the draft as approved and ready to copy.</li>
-                    <li>· Unlocks interview practice for this role.</li>
-                  </ul>
-                </div>
-                <div className="rounded-[4px] border border-line bg-paper2/70 p-4">
-                  <p className="text-sm font-semibold">What it never does</p>
-                  <ul className="mt-2 space-y-1.5 text-[13px] leading-relaxed text-inksoft">
-                    <li>· It does not submit anything to an employer.</li>
-                    <li>· It does not send your resume or cover note.</li>
-                    <li>· It does not contact anyone on your behalf.</li>
-                  </ul>
-                </div>
+              <div className="flex items-start gap-3 rounded-[4px] border border-moss/40 bg-mossbg/60 p-4">
+                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-moss" aria-hidden="true" />
+                <p className="text-[13px] leading-relaxed text-ink">
+                  Approval records your decision with a timestamp, marks the draft ready to copy,
+                  and unlocks interview practice for this role. It never submits anything to the
+                  employer or contacts anyone on your behalf.
+                </p>
               </div>
 
               <p className="mt-5 text-sm leading-relaxed text-inksoft">
@@ -276,8 +263,8 @@ export function ApprovalDialog({
                   </div>
                   <p className="mt-1.5 text-xs text-inksoft">
                     {deadline
-                      ? `Reminder will show as ${deadline}.`
-                      : 'Not set. Live listings often omit a deadline — add one to track it.'}
+                      ? `Shown as ${deadline}.`
+                      : 'Live listings often omit a deadline — add one to track it.'}
                   </p>
                 </div>
               </div>
@@ -297,7 +284,7 @@ export function ApprovalDialog({
                     disabled={busy}
                     className="mt-2 w-full rounded-[3px] border border-linedark bg-paper p-3 text-sm leading-relaxed focus:border-accent"
                   />
-                  <span className="mt-1 block text-right font-mono text-[10px] text-inksoft">
+                  <span className="mt-1 block text-right font-mono text-[11px] text-inksoft tabular-nums">
                     {coverNote.length.toLocaleString()} / {COVER_LIMIT.toLocaleString()}
                   </span>
                 </div>
@@ -315,7 +302,7 @@ export function ApprovalDialog({
                     disabled={busy}
                     className="mt-2 w-full rounded-[3px] border border-linedark bg-paper p-3 font-mono text-[13px] leading-relaxed focus:border-accent"
                   />
-                  <span className="mt-1 block text-right font-mono text-[10px] text-inksoft">
+                  <span className="mt-1 block text-right font-mono text-[11px] text-inksoft tabular-nums">
                     {resumeDraft.length.toLocaleString()} / {RESUME_LIMIT.toLocaleString()}
                   </span>
                 </div>
@@ -336,7 +323,7 @@ export function ApprovalDialog({
                 </label>
                 {!dirty ? (
                   <p className="text-[13px] leading-relaxed text-inksoft">
-                    Nothing edited. Approving records your decision on the current draft.
+                    Approving records your decision on the current text.
                   </p>
                 ) : null}
               </div>
@@ -348,10 +335,7 @@ export function ApprovalDialog({
               ) : null}
             </div>
 
-            <div className="sticky bottom-0 flex flex-col-reverse gap-3 border-t border-line bg-card px-6 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-8">
-              <p className="font-mono text-[11px] uppercase tracking-wider text-inksoft">
-                {!dirty ? 'Ready to approve' : 'Review, then record your decision'}
-              </p>
+            <div className="sticky bottom-0 flex flex-col-reverse gap-3 border-t border-line bg-card px-6 py-5 sm:flex-row sm:items-center sm:justify-end sm:px-8">
               <div className="flex flex-col-reverse gap-3 sm:flex-row">
                 <Btn variant="ghost" onClick={onClose} disabled={busy}>
                   Cancel

@@ -6,7 +6,7 @@ import { sourceLabel } from '../../utils';
 import { deadlineState } from '../../lib/deadlines';
 import { cn } from '../../utils/cn';
 import { StepHeader } from '../StepHeader';
-import { Btn, Chip, EASE, EmptyState, Mono, ScoreBar, Skeleton } from '../ui';
+import { Btn, Chip, EASE, EmptyState, ScoreBar, Skeleton } from '../ui';
 
 const SUGGESTIONS = [
   'Cybersecurity internship',
@@ -150,7 +150,7 @@ export function StepMatches({
             key={suggestion}
             type="button"
             onClick={() => setQuery(suggestion)}
-            className="min-h-[44px] rounded-full border border-line bg-card px-4 py-2 text-xs text-inksoft transition-colors hover:border-linedark hover:text-ink"
+            className="min-h-[44px] rounded-[3px] border border-line bg-card px-4 py-2 text-xs text-inksoft transition-colors hover:border-linedark hover:text-ink"
           >
             {suggestion}
           </button>
@@ -166,7 +166,7 @@ export function StepMatches({
               <Skeleton className="mt-2 h-4 w-1/3" />
             </div>
           ))}
-          <p className="font-mono text-[11px] uppercase tracking-wider text-inksoft">
+          <p className="text-[13px] text-inksoft">
             {fallback ? 'Fallback ranker scoring listings…' : 'Job Agent scanning live listings…'}
           </p>
         </div>
@@ -175,9 +175,9 @@ export function StepMatches({
       {searched && !searching ? (
         <div className="mt-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <Mono className="text-inksoft">
-              {ranked.length} relevant role{ranked.length === 1 ? '' : 's'} · ranked by fit
-            </Mono>
+            <p className="text-[13px] text-inksoft">
+              {ranked.length} relevant role{ranked.length === 1 ? '' : 's'}, ranked by fit
+            </p>
             <div className="flex flex-wrap items-center gap-2">
               {source ? <Chip>{sourceLabel(source)}</Chip> : null}
               {cached ? <Chip tone="amber">Cached result</Chip> : null}
@@ -230,7 +230,6 @@ export function StepMatches({
                       </div>
                       <div className="text-right">
                         <ScoreBar score={job.match_score} />
-                        <Mono className="mt-1 block text-inksoft">Match</Mono>
                       </div>
                     </div>
                     {job.skills.length ? (

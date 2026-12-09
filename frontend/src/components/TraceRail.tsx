@@ -2,23 +2,14 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import type { Trace } from '../api/types';
 import { AGENT_META, toAgentId, traceLabel, traceTime } from '../lib/agents';
 import { formatLatency, summarizeTrace } from '../utils';
-import { cn } from '../utils/cn';
-import { EASE, Mono, Skeleton } from './ui';
+import { EASE, Skeleton } from './ui';
 
 export function TraceRail({
   traces,
-  fallback,
-  checking,
-  unknown,
-  compact,
   loading,
 }: {
   traces: Trace[];
-  fallback: boolean;
-  checking?: boolean;
-  unknown?: boolean;
-  compact?: boolean;
-  loading?: boolean;
+  loading: boolean;
 }) {
   const reduce = useReducedMotion();
   const ordered = [...traces].sort((a, b) => {
@@ -27,32 +18,7 @@ export function TraceRail({
   });
 
   return (
-    <aside aria-label="Agent activity trace" className={cn('flex flex-col', compact ? 'h-full' : 'h-full')}>
-      {compact ? null : (
-        <div className="flex items-center justify-between border-b border-line px-4 py-3">
-          <Mono className="text-ink">Agent trace</Mono>
-          <span
-            className={cn(
-              'inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider',
-              checking || unknown ? 'text-inksoft' : fallback ? 'text-amber' : 'text-moss',
-            )}
-          >
-            <span
-              className={cn(
-                'h-1.5 w-1.5 rounded-full',
-                checking || unknown ? 'bg-linedark' : fallback ? 'bg-amber' : 'bg-moss',
-              )}
-            />
-            {unknown
-              ? 'AI status unknown'
-              : checking
-                ? 'Checking AI'
-                : fallback
-                  ? 'Fallback mode'
-                  : 'AI-assisted'}
-          </span>
-        </div>
-      )}
+    <aside aria-label="Agent activity trace" className="flex h-full flex-col">
       <div
         className="relative flex-1 overflow-y-auto px-4 py-4"
         role="log"
@@ -100,19 +66,16 @@ export function TraceRail({
                       <span className="h-[5px] w-[5px] rounded-full" style={{ background: meta.color }} />
                     </span>
                     <div className="flex items-baseline justify-between gap-2">
-                      <span
-                        className="font-mono text-[10px] font-semibold uppercase tracking-wider"
-                        style={{ color: meta.color }}
-                      >
+                      <span className="text-[12px] font-semibold text-inksoft">
                         {meta.name}
                       </span>
-                      <span className="font-mono text-[10px] text-inksoft">{traceTime(trace)}</span>
+                      <span className="font-mono text-[11px] text-inksoft tabular-nums">{traceTime(trace)}</span>
                     </div>
                     <p className="mt-0.5 text-[13px] font-medium leading-snug">{traceLabel(trace)}</p>
                     <p className="mt-0.5 text-xs leading-relaxed text-inksoft">
                       {summarizeTrace(trace.output ?? {}, trace.action)}
                     </p>
-                    <p className="mt-1.5 font-mono text-[10px] text-inksoft">
+                    <p className="mt-1.5 font-mono text-[11px] text-inksoft tabular-nums">
                       {formatLatency(trace.latency_ms)}
                     </p>
                   </motion.li>
@@ -121,12 +84,6 @@ export function TraceRail({
             </AnimatePresence>
           </ol>
         )}
-      </div>
-      <div className="border-t border-line px-4 py-3">
-        <p className="text-[11px] leading-relaxed text-inksoft">
-          Every entry is a real step the agents took. Each step is timed. Nothing here is sent to
-          an employer.
-        </p>
       </div>
     </aside>
   );

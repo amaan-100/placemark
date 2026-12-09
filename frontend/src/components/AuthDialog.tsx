@@ -2,7 +2,7 @@
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Loader2, X } from "lucide-react";
 import { authClient, getAccessToken } from "../lib/auth";
-import { Btn, EASE, Mono } from "./ui";
+import { Btn, EASE } from "./ui";
 
 type Mode = "signIn" | "signUp";
 
@@ -150,14 +150,13 @@ export function AuthDialog({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={reduce ? undefined : { opacity: 0, y: 20, scale: 0.98 }}
             transition={{ duration: 0.35, ease: EASE }}
-            className="relative mb-[env(safe-area-inset-bottom)] max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-[6px] border-2 border-ink bg-card p-5 shadow-[0_24px_60px_rgba(22,19,14,0.35)] outline-none sm:mb-0 sm:rounded-[6px] sm:p-8"
+            className="relative mb-[env(safe-area-inset-bottom)] max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-[6px] border-2 border-ink bg-card p-5 shadow-[0_24px_60px_rgba(22,19,14,0.35)] sm:mb-0 sm:rounded-[6px] sm:p-8"
           >
             <div className="flex items-start justify-between gap-4">
               <div>
-                <Mono className="text-accentdark">Account</Mono>
                 <h2
                   id="auth-title"
-                  className="mt-1 font-display text-2xl font-semibold"
+                  className="font-display text-2xl font-semibold"
                 >
                   {mode === "signIn" ? "Sign in" : "Create an account"}
                 </h2>

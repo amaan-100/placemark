@@ -17,7 +17,6 @@ import type {
   ResumeInfo,
   ResumeUpload,
   ReminderList,
-  SessionInfo,
   Trace,
 } from "./types";
 import { getAccessToken } from "../lib/auth";
@@ -265,7 +264,6 @@ export async function downloadDeadlineIcs(
 
 export const api = {
   getHealth: () => request<Health>("/health", {}, 1),
-  getSession: () => request<SessionInfo>("/session", {}, 0),
   deleteSession: () =>
     request<{ deleted: number }>("/session", { method: "DELETE" }, 0),
   getAuthConfig: () =>

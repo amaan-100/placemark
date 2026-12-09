@@ -97,9 +97,11 @@ export function StepPractice({
     <div className="mt-10 border-t border-line pt-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Mono className="text-inksoft">Recent practice</Mono>
-        <Mono className="text-inksoft">
-          {history.length} run{history.length === 1 ? '' : 's'} this session
-        </Mono>
+        {history.length > 0 ? (
+          <p className="text-[13px] text-inksoft">
+            {history.length} run{history.length === 1 ? '' : 's'} this session
+          </p>
+        ) : null}
       </div>
       {history.length === 0 ? (
         <p className="mt-3 text-sm leading-relaxed text-inksoft">
@@ -153,7 +155,7 @@ export function StepPractice({
                             </p>
                           ) : null}
                           {turn.score != null ? (
-                            <p className="mt-1 font-mono text-[10px] uppercase tracking-wider text-inksoft">
+                            <p className="mt-1 font-mono text-[11px] text-inksoft tabular-nums">
                               Score {turn.score}/100
                             </p>
                           ) : null}
@@ -186,7 +188,7 @@ export function StepPractice({
         <div className="mt-8">
           <EmptyState
             title="Approval unlocks practice."
-            body="Practice is tied to the role you approved. Once your decision is recorded in Step 03, the Interview Agent will drill you on that specific role — one question at a time, with rubric feedback."
+            body="Practice opens once you approve a role in Step 03."
             action={
               <Btn variant="ghost" onClick={onBack}>
                 <ArrowLeft className="h-4 w-4" /> Back to Step 03
@@ -290,7 +292,7 @@ export function StepPractice({
                 <span
                   key={index}
                   className={cn(
-                    'flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium',
+                    'flex items-center gap-1.5 rounded-[3px] border px-3 py-1.5 text-xs font-medium',
                     done
                       ? 'border-moss bg-mossbg text-moss'
                       : current
@@ -322,7 +324,7 @@ export function StepPractice({
 
               {turns.length > 0 ? (
                 <details className="mt-5 rounded-[3px] border border-line bg-paper px-4 py-3">
-                  <summary className="cursor-pointer font-mono text-[11px] uppercase tracking-wider text-inksoft">
+                  <summary className="cursor-pointer font-mono text-[11px] text-inksoft">
                     Transcript · {answered.length} answered
                   </summary>
                   <div className="mt-3 space-y-3">
@@ -337,7 +339,7 @@ export function StepPractice({
                           </p>
                         ) : null}
                         {turn.score != null ? (
-                          <p className="mt-1 font-mono text-[10px] uppercase tracking-wider text-inksoft">
+                          <p className="mt-1 font-mono text-[11px] text-inksoft tabular-nums">
                             Score {turn.score}/100
                           </p>
                         ) : null}
@@ -361,7 +363,7 @@ export function StepPractice({
                     className="mt-2 w-full rounded-[3px] border border-linedark bg-paper p-4 text-[15px] leading-relaxed focus:border-accent"
                   />
                   <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-                    <p className="font-mono text-[11px] uppercase tracking-wider text-inksoft">
+                    <p className="font-mono text-[11px] text-inksoft tabular-nums">
                       {words} word{words === 1 ? '' : 's'} · min 20 characters
                     </p>
                     <Btn onClick={onSubmit} disabled={evaluating || !ready} className="min-h-[48px] px-6">
@@ -448,7 +450,7 @@ export function StepPractice({
                   <div key={item.key} className="border-b border-line pb-4 last:border-0 last:pb-0">
                     <dt className="flex items-center justify-between text-sm font-semibold">
                       {item.label}
-                      <span className="font-mono text-[10px] text-inksoft">{item.weight}%</span>
+                      <span className="font-mono text-[11px] text-inksoft tabular-nums">{item.weight}%</span>
                     </dt>
                     <dd className="mt-1 text-[13px] leading-relaxed text-inksoft">{item.note}</dd>
                   </div>

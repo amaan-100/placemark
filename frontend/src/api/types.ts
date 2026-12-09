@@ -151,11 +151,6 @@ export type Trace = {
   created_at: string;
 };
 
-export type SessionInfo = {
-  session_id: string;
-  created_at: string;
-};
-
 export type Health = {
   status: string;
   agent: string;

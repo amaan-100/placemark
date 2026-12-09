@@ -1,0 +1,11 @@
+{
+  "viewBox": "0 0 24 24",
+  "path": "M3 6V3h3M18 3h3v3M21 18v3h-3M6 21H3v-3",
+  "strokeWidth": 2,
+  "square": { "x": 9, "y": 9, "size": 6 },
+  "accent": "#E8490F",
+  "ink": "#16130E",
+  "paper": "#F6F1E7",
+  "tileRatio": 0.68,
+  "canvasRatio": 0.72
+}

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { Btn, EASE, Mono } from './ui';
+import { Btn, EASE } from './ui';
 
 export function ConfirmDialog({
   open,
@@ -95,10 +95,9 @@ export function ConfirmDialog({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={reduce ? undefined : { opacity: 0, y: 16, scale: 0.99 }}
             transition={{ duration: 0.3, ease: EASE }}
-            className="relative w-full max-w-md rounded-t-[6px] border-2 border-ink bg-card p-6 shadow-[0_24px_60px_rgba(22,19,14,0.35)] outline-none sm:rounded-[6px]"
+            className="relative w-full max-w-md rounded-t-[6px] border-2 border-ink bg-card p-6 shadow-[0_24px_60px_rgba(22,19,14,0.35)] sm:rounded-[6px]"
           >
-            <Mono className="text-accentdark">Confirm</Mono>
-            <h2 id="confirm-title" className="mt-2 font-display text-2xl font-semibold">
+            <h2 id="confirm-title" className="font-display text-2xl font-semibold">
               {title}
             </h2>
             <p id="confirm-description" className="mt-2 text-sm leading-relaxed text-inksoft">

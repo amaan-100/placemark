@@ -19,13 +19,13 @@ import type {
   ResumeInfo,
   Trace,
 } from '../api/types';
-import { AGENT_META } from '../lib/agents';
 import { isDueSoon } from '../lib/deadlines';
 import { defaultQueryFromSkills } from '../lib/roles';
 import { STEPS, type Step } from '../lib/steps';
 import { cn } from '../utils/cn';
 import { ApprovalDialog } from './ApprovalDialog';
 import { AuthDialog } from './AuthDialog';
+import { BrandLockup } from './Brand';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ReminderBanner } from './ReminderBanner';
 import { SessionTag } from './SessionTag';
@@ -52,8 +52,8 @@ function errorText(error: unknown): string {
 function Stat({ label, value }: { label: string; value: number | string }) {
   return (
     <div>
-      <dt className="text-[11px] uppercase tracking-wider text-inksoft">{label}</dt>
-      <dd className="font-mono text-base font-semibold">{value}</dd>
+      <dt className="text-[12px] text-inksoft">{label}</dt>
+      <dd className="font-mono text-base font-semibold tabular-nums">{value}</dd>
     </div>
   );
 }
@@ -780,9 +780,6 @@ export function Workspace({ onExit }: { onExit: () => void }) {
   const closeApproval = useCallback(() => setApprovalTarget(null), []);
 
   const fallback = llmStatus !== null && !llmStatus.available;
-  const pendingApprovals = applications.filter(
-    (application) => application.status === 'PENDING_APPROVAL',
-  ).length;
   const dueSoonCount = useMemo(
     () => applications.filter((application) => isDueSoon(application.deadline)).length,
     [applications],
@@ -874,7 +871,7 @@ export function Workspace({ onExit }: { onExit: () => void }) {
               <ArrowLeft className="h-5 w-5" />
             </button>
             <div className="flex items-center gap-3">
-              <p className="font-display text-lg font-bold tracking-tight">Placemark</p>
+              <BrandLockup size={32} />
               <SessionTag
                 sessionId={sessionId}
                 email={accountEmail}
@@ -889,7 +886,7 @@ export function Workspace({ onExit }: { onExit: () => void }) {
             <SessionClock />
             <span
               className={cn(
-                'hidden items-center gap-1.5 rounded-[3px] border px-3 py-2 font-mono text-[10px] uppercase tracking-wider sm:inline-flex',
+                'hidden items-center gap-1.5 rounded-[3px] border px-3 py-2 font-mono text-[11px] sm:inline-flex',
                 llmStatus === null
                   ? 'border-line bg-paper2 text-inksoft'
                   : fallback
@@ -1023,71 +1020,45 @@ export function Workspace({ onExit }: { onExit: () => void }) {
                       >
                         {item.name}
                       </span>
-                      <span className="hidden truncate text-[11px] text-inksoft sm:block">
-                        {AGENT_META[item.agent].short} agent
-                      </span>
                     </span>
                   </button>
                 </li>
               );
             })}
           </ol>
-          <div className="hidden border-t border-line p-5 xl:block">
-            <Mono className="text-inksoft">This session</Mono>
-            <dl className="mt-3 grid grid-cols-2 gap-3 text-[13px]">
-              <Stat label="Applications" value={dashboard.applications} />
-              <Stat label="Pending" value={dashboard.pending_approvals} />
-              <Stat label="Approved" value={dashboard.approved} />
-              <Stat label="Interviews" value={dashboard.interviews} />
-            </dl>
-            <div className="mt-3 flex items-center justify-between rounded-[3px] border border-line bg-card px-3 py-2 text-[13px]">
-              <dt className="text-inksoft">Deadlines ≤ 7d</dt>
-              <dd className="font-mono font-semibold">{dueSoonCount}</dd>
+          {/* Counters only appear once there is a number worth reading. An
+              empty session does not need four zeros and five dashes. */}
+          {dashboard.applications > 0 || dashboard.interviews > 0 || dueSoonCount > 0 ? (
+            <div className="hidden border-t border-line p-5 xl:block">
+              <Mono className="text-inksoft">This session</Mono>
+              <dl className="mt-3 grid grid-cols-2 gap-3 text-[13px]">
+                {dashboard.applications > 0 ? (
+                  <Stat label="Applications" value={dashboard.applications} />
+                ) : null}
+                {dashboard.pending_approvals > 0 ? (
+                  <Stat label="Pending" value={dashboard.pending_approvals} />
+                ) : null}
+                {dashboard.approved > 0 ? (
+                  <Stat label="Approved" value={dashboard.approved} />
+                ) : null}
+                {dashboard.interviews > 0 ? (
+                  <Stat label="Interviews" value={dashboard.interviews} />
+                ) : null}
+              </dl>
+              {dueSoonCount > 0 ? (
+                <div className="mt-3 flex items-center justify-between rounded-[3px] border border-line bg-card px-3 py-2 text-[13px]">
+                  <dt className="text-inksoft">Deadlines within 7 days</dt>
+                  <dd className="font-mono font-semibold tabular-nums">{dueSoonCount}</dd>
+                </div>
+              ) : null}
             </div>
-            <Mono className="mt-5 block text-inksoft">Session status</Mono>
-            <dl className="mt-3 space-y-2 text-[13px]">
-              <div className="flex justify-between">
-                <dt className="text-inksoft">Mode</dt>
-                <dd className="font-mono font-medium">
-                  {fallback
-                    ? 'FALLBACK'
-                    : llmStatus === null
-                      ? llmFailed
-                        ? 'UNKNOWN'
-                        : 'CHECKING'
-                      : 'AI-ASSISTED'}
-                </dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-inksoft">Resume</dt>
-                <dd className="font-mono font-medium">{resume ? 'PARSED' : '—'}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-inksoft">Role</dt>
-                <dd className="font-mono font-medium">{selectedJob ? 'SELECTED' : '—'}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-inksoft">Draft</dt>
-                <dd className="font-mono font-medium">
-                  {selectedApplication
-                    ? selectedApplication.status === 'APPROVED'
-                      ? 'APPROVED'
-                      : 'PENDING'
-                    : '—'}
-                </dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-inksoft">Queue</dt>
-                <dd className="font-mono font-medium">{pendingApprovals}</dd>
-              </div>
-            </dl>
-          </div>
+          ) : null}
         </nav>
 
         <main
           id="workspace-main"
           tabIndex={-1}
-          className="min-w-0 px-4 py-6 focus:outline-none sm:px-6 xl:px-10 xl:py-10"
+          className="min-w-0 px-4 py-6 sm:px-6 xl:px-10 xl:py-10"
         >
           <p className="sr-only" aria-live="polite">
             Step 0{step} — {STEPS[step - 1].name}
@@ -1233,7 +1204,7 @@ export function Workspace({ onExit }: { onExit: () => void }) {
               animate={{ x: 0 }}
               exit={reduce ? undefined : { x: '100%' }}
               transition={{ duration: 0.35, ease: EASE }}
-              className="absolute right-0 top-0 h-full w-[86%] max-w-sm bg-paper shadow-2xl focus:outline-none sm:w-[380px] sm:max-w-[380px]"
+              className="absolute right-0 top-0 h-full w-[86%] max-w-sm bg-paper shadow-2xl sm:w-[380px] sm:max-w-[380px]"
             >
               <div
                 onPointerDown={(event) => traceDragControls.start(event)}
@@ -1243,7 +1214,7 @@ export function Workspace({ onExit }: { onExit: () => void }) {
                   <GripVertical className="h-4 w-4 text-linedark" aria-hidden="true" />
                   <span
                     id="trace-drawer-title"
-                    className="font-mono text-[11px] uppercase tracking-[0.08em]"
+                    className="font-mono text-[11px]"
                   >
                     Agent trace
                   </span>
@@ -1258,14 +1229,7 @@ export function Workspace({ onExit }: { onExit: () => void }) {
                 </button>
               </div>
               <div className="h-[calc(100%-57px)]">
-                <TraceRail
-                  traces={traces}
-                  fallback={fallback}
-                  checking={llmStatus === null && !llmFailed}
-                  unknown={llmFailed}
-                  loading={tracesLoading}
-                  compact
-                />
+                <TraceRail traces={traces} loading={tracesLoading} />
               </div>
             </motion.div>
           </motion.div>

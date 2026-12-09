@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import {
   ArrowRight,
@@ -44,19 +44,6 @@ export function StepProfile({
   const fileRef = useRef<HTMLInputElement>(null);
   const [dragOver, setDragOver] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
-  const [pct, setPct] = useState(0);
-
-  useEffect(() => {
-    if (!uploading) {
-      setPct(0);
-      return undefined;
-    }
-    setPct(8);
-    const id = window.setInterval(() => {
-      setPct((current) => (current >= 94 ? 94 : current + Math.max(1, Math.round((100 - current) / 10))));
-    }, 240);
-    return () => window.clearInterval(id);
-  }, [uploading]);
 
   const error = uploadError ?? localError;
 
@@ -89,30 +76,15 @@ export function StepProfile({
 
       {uploading ? (
         <div className="mt-8 rounded-[6px] border-2 border-ink bg-card p-8" role="status" aria-label="Parsing resume">
-          <div className="flex items-center justify-between">
-            <p className="flex items-center gap-2 font-semibold">
-              <Loader2 className="h-5 w-5 animate-spin text-accent" aria-hidden="true" />
-              Resume Agent is reading…
-            </p>
-            <Mono className="text-inksoft">{pct}%</Mono>
-          </div>
-          <div
-            className="mt-4 h-2 overflow-hidden rounded-full bg-line/70"
-            role="progressbar"
-            aria-valuenow={pct}
-            aria-valuemin={0}
-            aria-valuemax={100}
-          >
-            <div className="h-full bg-accent transition-[width] duration-150" style={{ width: `${pct}%` }} />
-          </div>
+          <p className="flex items-center gap-2 font-semibold">
+            <Loader2 className="h-5 w-5 animate-spin text-accent" aria-hidden="true" />
+            Resume Agent is reading your resume…
+          </p>
           <div className="mt-6 space-y-3">
             <Skeleton className="h-4 w-2/3" />
             <Skeleton className="h-4 w-1/2" />
             <Skeleton className="h-4 w-3/5" />
           </div>
-          <p className="mt-5 font-mono text-[11px] uppercase tracking-wider text-inksoft">
-            {pct < 40 ? 'Reading text layer' : pct < 75 ? 'Extracting skills' : 'Writing summary'}
-          </p>
         </div>
       ) : resume ? (
         <div className="mt-8 space-y-6">
@@ -142,50 +114,30 @@ export function StepProfile({
             </div>
           </div>
 
-          <div className="grid gap-6 lg:grid-cols-2">
-            <div className="rounded-[6px] border border-line bg-card p-6">
-              <Mono className="text-inksoft">Profile summary</Mono>
-              <p className="mt-3 text-[15px] leading-relaxed">
-                {resume.facts.summary?.trim() ||
-                  'The Resume Agent extracted the skills below from your document. Later steps may only use these grounded facts.'}
-              </p>
-              <Mono className="mt-5 block text-inksoft">Skills extracted</Mono>
-              <ul className="mt-2 flex flex-wrap gap-2" aria-label="Extracted skills">
-                {resume.facts.skills.length ? (
-                  resume.facts.skills.map((skill) => (
-                    <li key={skill}>
-                      <Chip>{skill}</Chip>
-                    </li>
-                  ))
-                ) : (
-                  <li>
-                    <Chip tone="amber">No known skills detected</Chip>
+          <div className="rounded-[6px] border border-line bg-card p-6">
+            <Mono className="text-inksoft">Profile summary</Mono>
+            <p className="mt-3 text-[15px] leading-relaxed">
+              {resume.facts.summary?.trim() ||
+                'The Resume Agent extracted the skills below from your document. Later steps may only use these grounded facts.'}
+            </p>
+            <Mono className="mt-5 block text-inksoft">Skills extracted</Mono>
+            <ul className="mt-2 flex flex-wrap gap-2" aria-label="Extracted skills">
+              {resume.facts.skills.length ? (
+                resume.facts.skills.map((skill) => (
+                  <li key={skill}>
+                    <Chip>{skill}</Chip>
                   </li>
-                )}
-              </ul>
-            </div>
-            <div className="rounded-[6px] border border-line bg-card p-6">
-              <Mono className="text-inksoft">Grounded facts — the only claims agents may use</Mono>
-              <dl className="mt-3 divide-y divide-line">
-                {[
-                  ['Skills', `${resume.facts.skills.length} extracted`],
-                  ['File', resume.filename],
-                  ['Uploaded', formatDate(resume.created_at)],
-                  ['Session', 'Anonymous · scoped'],
-                ].map(([label, value]) => (
-                  <div key={label} className="grid grid-cols-[110px_1fr] gap-3 py-2.5">
-                    <dt className="font-mono text-[11px] uppercase tracking-wider text-inksoft">
-                      {label}
-                    </dt>
-                    <dd className="text-sm leading-relaxed">{value}</dd>
-                  </div>
-                ))}
-              </dl>
-              <p className="mt-3 flex items-start gap-2 rounded-[4px] bg-paper2/70 p-3 text-[12px] leading-relaxed text-inksoft">
-                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-moss" aria-hidden="true" />
-                Anything that cannot be traced to this document will not be written into a draft.
-              </p>
-            </div>
+                ))
+              ) : (
+                <li>
+                  <Chip tone="amber">No known skills detected</Chip>
+                </li>
+              )}
+            </ul>
+            <p className="mt-5 flex items-start gap-2 rounded-[4px] bg-paper2/70 p-3 text-[12px] leading-relaxed text-inksoft">
+              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-moss" aria-hidden="true" />
+              Anything that cannot be traced to this document will not be written into a draft.
+            </p>
           </div>
 
           <div className="rounded-[6px] border border-line bg-paper2/70 p-6">
@@ -287,12 +239,7 @@ export function StepProfile({
                 </Btn>
               </div>
             </div>
-          ) : (
-            <p className="mt-4 text-xs text-inksoft">
-              The Resume Agent extracts skills and a summary. Job search unlocks once parsing
-              finishes.
-            </p>
-          )}
+          ) : null}
         </>
       )}
     </section>

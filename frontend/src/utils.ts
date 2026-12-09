@@ -23,7 +23,7 @@ export function formatLatency(ms: number): string {
   return `${Math.round(seconds)}s`;
 }
 
-export function summarizeOutput(output: Record<string, unknown>): string {
+function summarizeOutput(output: Record<string, unknown>): string {
   const entries = Object.entries(output)
     .filter(([, value]) => value !== null && typeof value !== 'object')
     .slice(0, 3);
@@ -52,7 +52,7 @@ export function summarizeTrace(
       parts.push(`for “${query}”`);
     }
     if (source) {
-      parts.push(`— ${source.replace('_', ' ')}`);
+      parts.push(`— ${source.replaceAll('_', ' ')}`);
     }
     if (cached) {
       parts.push('(cached)');
