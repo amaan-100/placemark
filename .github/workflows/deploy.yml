@@ -52,6 +52,11 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: production
+    env:
+      # The secrets context is not available in an `if:` expression; expose
+      # the hooks as environment variables and test those instead.
+      RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+      VERCEL_DEPLOY_HOOK: ${{ secrets.VERCEL_DEPLOY_HOOK }}
     steps:
       - name: Create GitHub deployment
         id: deployment
@@ -80,14 +85,14 @@ jobs:
             });
 
       - name: Trigger Render deploy
-        if: ${{ secrets.RENDER_DEPLOY_HOOK != '' }}
+        if: env.RENDER_DEPLOY_HOOK != ''
         run: |
-          curl -X POST ${{ secrets.RENDER_DEPLOY_HOOK }}
+          curl -X POST "$RENDER_DEPLOY_HOOK"
 
       - name: Trigger Vercel redeploy
-        if: ${{ secrets.VERCEL_DEPLOY_HOOK != '' }}
+        if: env.VERCEL_DEPLOY_HOOK != ''
         run: |
-          curl -X POST ${{ secrets.VERCEL_DEPLOY_HOOK }}
+          curl -X POST "$VERCEL_DEPLOY_HOOK"
 
       - name: Update deployment status - success
         uses: actions/github-script@v7
