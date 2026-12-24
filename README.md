@@ -78,52 +78,9 @@ fallback mode ran.
 
 ## Architecture
 
-```mermaid
-flowchart TB
-    subgraph client["Browser — React + TypeScript SPA"]
-        UI["4-step workspace, approval dialog, trace drawer"]
-    end
+![Placemark architecture diagram: the browser SPA, the FastAPI backend with middleware, routers, the orchestrator, five agents and grounding guards, the data store, and optional external services](docs/screenshots/architecture.png)
 
-    subgraph server["FastAPI backend"]
-        MW["Middleware: request IDs, session, rate limits"]
-        RT["Routers: resume, jobs, applications, interviews, calendar, auth, dashboard"]
-        OR["PlacementOrchestrator"]
-        RA["Resume Agent"]
-        JA["Job Agent"]
-        DA["Document Agent"]
-        IA["Interview Agent"]
-        AA["Application Agent (approval gate)"]
-        GR["Grounding guards: pattern + semantic audit"]
-    end
-
-    subgraph data["Data"]
-        DB[("PostgreSQL (Neon) or SQLite: sessions, resumes, jobs, applications, interviews, agent_runs, audit_events")]
-    end
-
-    subgraph external["External services"]
-        LLM["LLM provider: Ollama or OpenAI-compatible gateway"]
-        JOBS["Jobicy and RemoteOK, with mock fallback"]
-        AUTH["Neon Managed Better Auth (optional accounts)"]
-        SENTRY["Sentry (optional error tracking)"]
-    end
-
-    UI -->|"REST /api · X-Session-Id · Bearer token"| MW
-    MW --> RT
-    RT --> OR
-    OR --> RA
-    OR --> JA
-    OR --> DA
-    OR --> IA
-    OR --> AA
-    DA --> GR
-    RA --> LLM
-    DA --> LLM
-    IA --> LLM
-    JA --> JOBS
-    RT --> AUTH
-    RT --> DB
-    RT -.->|"unhandled errors"| SENTRY
-```
+*A text version of the same picture lives in [docs/architecture.md](docs/architecture.md).*
 
 Request flow:
 
