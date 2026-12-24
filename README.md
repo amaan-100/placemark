@@ -1,82 +1,157 @@
 # Placemark
 
-An approval-gated, multi-agent placement assistant. Upload a resume, search and
-rank jobs, draft an application, approve it explicitly, and practice an
-interview.
+**Your placement, in four deliberate steps.**
 
-## Agents
+An approval-gated, multi-agent placement assistant for students. Upload a resume, search and rank
+live job listings, draft a role-specific cover note and tailored resume, approve them explicitly,
+and practise the interview. Nothing is ever submitted on the student's behalf.
 
-- Resume Agent — extracts skills, a short profile summary, and facts from a PDF.
-- Job Agent — fetches live jobs from Jobicy, filters them against the query,
-  falls back to mock listings, persists results, and ranks them against the resume.
-- Document Agent — uses the configured LLM provider to write a job-specific cover
-  note, falling back to a deterministic draft when the model is unavailable.
-- Interview Agent — asks a role-specific question and scores the answer with
-  rubric-based feedback, using the configured LLM provider when available.
-- Application Agent — enforces the approval gate and records an audit trail.
-- Placement Orchestrator — coordinates the agents and stores an agent trace.
+[![CI](https://github.com/amaan-100/placemark/actions/workflows/deploy.yml/badge.svg)](https://github.com/amaan-100/placemark/actions/workflows/deploy.yml)
+[Live demo](https://place-mark.vercel.app) ·
+[Architecture](docs/architecture.md) ·
+[Known gaps](docs/known-gaps.md) ·
+[Product brief](PRODUCT.md)
 
-The ICS deadline export is not an agent, but it is recorded in the trace under
-the `calendar` identity.
+![Placemark walkthrough: landing → profile → matches → draft → approval dialog → applied → practice → agent trace](docs/screenshots/demo.gif)
+
+## The four steps
+
+| Step | What happens |
+| --- | --- |
+| **01 Profile** | Upload a text-based PDF. The Resume Agent extracts skills and a short summary using PyMuPDF, a 116-term skill vocabulary with alias normalisation, and a grounded fact check. Skills that only appear as aspirations are ignored. |
+| **02 Matches** | The Job Agent searches live listings (Jobicy, and RemoteOK when `JOBS_PROVIDER=multi`), filters them against your query, falls back to mock listings when the feed is unavailable, and ranks results against your resume skills and location. |
+| **03 Approve** | The Document Agent writes a cover note and a tailored resume for one chosen role. Read both, edit them, then approve explicitly in the approval dialog. Editing an approved or applied draft resets it to `PENDING_APPROVAL`. |
+| **04 Practice** | The Interview Agent asks role-specific questions one at a time (up to three turns) and scores each answer against a four-part rubric — relevance, structure, evidence, accuracy — keeping a history and weak areas. |
+
+Throughout, an **Agent trace** drawer shows each agent step with its latency and whether AI or the
+deterministic fallback produced it. Every draft, edit, approval, applied mark and deletion is also
+recorded in `audit_events`.
+
+## A closer look
+
+| | |
+| --- | --- |
+| **Landing** — the promise is explicit: nothing is auto-submitted.<br>![Landing](docs/screenshots/landing.png) | **Profile** — resume facts, extracted skills and the search query in your own words.<br>![Profile](docs/screenshots/profile.png) |
+| **Matches** — ranked listings with match scores, skills and deadlines.<br>![Matches](docs/screenshots/matches.png) | **Approve** — cover note and tailored resume side by side, with copy buttons.<br>![Approve](docs/screenshots/approve-draft.png) |
+| **Approval dialog** — read carefully, tick the confirmation, then approve; edits reset approval.<br>![Approval dialog](docs/screenshots/approval-dialog.png) | **Applied** — `APPROVED → APPLIED` is the student's own record that they sent it, with a one-file download of both documents.<br>![Applied](docs/screenshots/applied.png) |
+| **Practice** — one question at a time, scored against a visible rubric.<br>![Practice](docs/screenshots/practice.png) | **Agent trace** — every run recorded with latency, agent and AI/fallback state.<br>![Agent trace](docs/screenshots/trace.png) |
+
+## What the agents do
+
+| Agent | Responsibility |
+| --- | --- |
+| **Resume Agent** | Extracts text from the PDF, grounds skills against the document, and writes a short profile summary. |
+| **Job Agent** | Fetches live listings, normalises and caches them, falls back to `backend/data/mock_jobs.json`, and ranks them against the resume. |
+| **Document Agent** | Drafts the cover note and the role-targeted resume in one LLM call, then runs both through the grounding guards. |
+| **Interview Agent** | Asks a role-specific question, evaluates the answer with a weighted rubric, and follows up on weak areas. |
+| **Application Agent** | Enforces the approval gate and records the audit trail. It produces no text, so it appears in the approval queue and audit log rather than the trace drawer. |
+| **Placement Orchestrator** | Wires the agents together and stores an `agent_runs` trace for every action. |
+
+Calendar export (`export_ics`) and draft export (`export_drafts`) are recorded in the trace under
+the `calendar` identity and the Document Agent respectively.
 
 ## Approval safety
 
-Applications are never submitted automatically. Drafts enter
-`PENDING_APPROVAL`, and the student must explicitly approve. The prototype has no
-third-party submission endpoint. Every draft and approval is recorded in
-`agent_runs` and `audit_events`.
+The product's central promise: **no submission endpoint exists**.
+
+- Drafts start at `PENDING_APPROVAL`. A student must explicitly approve (`POST /api/applications/{id}/approve`) before an application counts as ready.
+- `APPLIED` is an explicit student action (`POST /api/applications/{id}/applied`, only from `APPROVED`, idempotent, audited as `application_marked_applied`) meaning "I sent this myself". Placemark never contacts an employer.
+- Editing the cover note or resume draft on an `APPROVED` or `APPLIED` application resets it to `PENDING_APPROVAL`; a deadline-only edit keeps the status.
+- Approved and applied drafts download as one `.txt` file holding the cover note and the resume draft (`GET /api/applications/{id}/export`).
+- The approval dialog asks the student to confirm every claim matches their resume. The full record lives in `audit_events`.
+
+## Grounding
+
+Every AI-written resume draft passes two checks before it is shown:
+
+1. **Pattern guard** (deterministic, always on) — numbers, named entities and skills must exist in
+   the uploaded resume, and the job-relevant skills must survive the rewrite. A line that cannot be
+   proven is dropped, never repaired. If the rewrite loses the required skills, the deterministic
+   draft is used instead.
+2. **Semantic audit** (LLM, when an LLM is configured) — the surviving draft is numbered and sent
+   back with the original resume; lines the model judges unsupported are dropped and the rest are
+   re-checked. The pass fails open to the pattern-approved draft when the model cannot answer.
+
+The cover note is guarded by the pattern check. When the provider is unavailable, a deterministic
+template writer produces a grounded draft from the same verified facts, and the trace records that
+fallback mode ran.
+
+## Architecture
+
+```mermaid
+flowchart TB
+    subgraph client["Browser — React + TypeScript SPA"]
+        UI["4-step workspace, approval dialog, trace drawer"]
+    end
+
+    subgraph server["FastAPI backend"]
+        MW["Middleware: request IDs, session, rate limits"]
+        RT["Routers: resume, jobs, applications, interviews, calendar, auth, dashboard"]
+        OR["PlacementOrchestrator"]
+        RA["Resume Agent"]
+        JA["Job Agent"]
+        DA["Document Agent"]
+        IA["Interview Agent"]
+        AA["Application Agent (approval gate)"]
+        GR["Grounding guards: pattern + semantic audit"]
+    end
+
+    subgraph data["Data"]
+        DB[("PostgreSQL (Neon) or SQLite: sessions, resumes, jobs, applications, interviews, agent_runs, audit_events")]
+    end
+
+    subgraph external["External services"]
+        LLM["LLM provider: Ollama or OpenAI-compatible gateway"]
+        JOBS["Jobicy and RemoteOK, with mock fallback"]
+        AUTH["Neon Managed Better Auth (optional accounts)"]
+        SENTRY["Sentry (optional error tracking)"]
+    end
+
+    UI -->|"REST /api · X-Session-Id · Bearer token"| MW
+    MW --> RT
+    RT --> OR
+    OR --> RA
+    OR --> JA
+    OR --> DA
+    OR --> IA
+    OR --> AA
+    DA --> GR
+    RA --> LLM
+    DA --> LLM
+    IA --> LLM
+    JA --> JOBS
+    RT --> AUTH
+    RT --> DB
+    RT -.->|"unhandled errors"| SENTRY
+```
+
+Request flow:
+
+1. `RequestContextMiddleware` assigns a request ID and emits structured logs.
+2. `SessionMiddleware` resolves the workspace: a signed-in account's session, or the anonymous
+   `X-Session-Id` / cookie session. On a first sign-in the browser's anonymous workspace is adopted.
+3. `RateLimitMiddleware` applies per-session limits (API and upload buckets).
+4. Routers call services and agents; every query is scoped by `session_id`.
+5. Responses echo `X-Request-ID` and `X-Session-Id`; errors use a consistent JSON envelope with the
+   request id.
+
+More detail in [docs/architecture.md](docs/architecture.md).
 
 ## Stack
 
-FastAPI, SQLAlchemy, Alembic, SQLite locally / Neon Postgres in production,
-PyMuPDF, Ollama or an OpenAI-compatible gateway; React, TypeScript, Vite.
+| Layer | Choices |
+| --- | --- |
+| Backend | Python, FastAPI, SQLAlchemy 2, Alembic, Pydantic Settings, PyMuPDF, httpx |
+| Data | Neon Postgres in production (psycopg), SQLite locally and in tests |
+| AI | Ollama or any OpenAI-compatible gateway; deterministic fallback for every generation |
+| Auth | Optional accounts with Neon Managed Better Auth (JWT/JWKS verification, server-side) |
+| Frontend | React 19, TypeScript, Vite, Tailwind CSS v4, framer-motion, lucide-react |
+| Tests & CI | pytest (134 tests), Vitest (17 tests), GitHub Actions running both plus typecheck/build |
+| Ops | Render (backend), Vercel (frontend), optional Sentry, GitHub Actions deploy workflow |
 
-## LLM providers
+## Quick start
 
-The app uses the configured LLM provider for resume summaries, cover notes,
-tailored resume drafts, interview questions, and answer feedback. Every
-generation has a deterministic fallback, so the demo still works when the
-provider is unavailable.
-
-### Local Ollama
-
-```bash
-ollama serve
-ollama pull qwen2.5-coder:7b
-```
-
-Set `LLM_PROVIDER=ollama` in `backend/.env`, then check that the backend can see
-the model:
-
-```bash
-curl http://127.0.0.1:8000/api/llm/status
-```
-
-The public response only exposes `enabled` and `available`; provider, model,
-endpoint, and model-list details stay server-side.
-
-### Cloud OpenAI-compatible gateway
-
-Requesty and similar gateways can serve the app through the generic
-`openai_compatible` provider. Put the key only in `backend/.env`; never expose it
-to the frontend or commit it.
-
-```dotenv
-LLM_PROVIDER=openai_compatible
-LLM_PROVIDER_LABEL=requesty
-LLM_BASE_URL=https://router.requesty.ai/v1
-LLM_API_KEY=<your-key>
-LLM_MODEL=google/gemma-4-31b-it
-```
-
-Requesty's free tier allows 200 requests per day and 20 requests per minute, and
-only free models are available without billing. Check `/api/llm/status` after a
-restart and adjust `LLM_MODEL` to a model that the account can actually access.
-
-To force deterministic mode, set `LLM_PROVIDER=disabled` in `backend/.env` and
-restart the backend.
-
-## Run the backend
+### 1. Backend
 
 ```bash
 cd backend
@@ -88,36 +163,13 @@ cp .env.example .env
 uvicorn app.main:app --reload
 ```
 
-Open http://127.0.0.1:8000/docs. Alembic migrations run automatically on startup.
-To run them manually:
+- API docs: <http://127.0.0.1:8000/docs>. Alembic migrations run on startup
+  (`alembic upgrade head` to run them manually).
+- The app works with no LLM key: generation falls back to deterministic templates. To force that
+  mode, set `LLM_PROVIDER=disabled`.
+- Accounts, Sentry and a cloud LLM key are all optional; see [Configuration](#configuration).
 
-```bash
-alembic upgrade head
-```
-
-## Run the tests
-
-```bash
-cd backend
-pip install -r requirements-dev.txt
-python -m pytest
-```
-
-Tests use an isolated SQLite database, the mock jobs provider, and
-`LLM_PROVIDER=disabled`, so they do not need network access.
-
-Frontend unit tests (Vitest, no browser needed):
-
-```bash
-cd frontend
-npm test
-```
-
-GitHub Actions runs both suites on every push and pull request, and typechecks
-and builds the frontend (`.github/workflows/deploy.yml`). The deploy job only
-runs on `main`, and only after the `test` job has passed.
-
-## Run the frontend
+### 2. Frontend
 
 ```bash
 cd frontend
@@ -125,220 +177,212 @@ npm install
 npm run dev
 ```
 
-Open http://127.0.0.1:5173. Production build:
+Open <http://127.0.0.1:5173>. Production build: `npm run build` then `npm run preview`.
+
+### 3. LLM providers (optional)
+
+**Local Ollama**
 
 ```bash
-npm run build
-npm run preview
+ollama serve
+ollama pull qwen2.5-coder:7b
 ```
 
-### Brand assets
+Set `LLM_PROVIDER=ollama` in `backend/.env` and check `GET /api/llm/status`. The public response
+only exposes `enabled` and `available`; provider, model, endpoint and model lists stay server-side.
 
-The mark (four corner brackets around one solid square) is defined once, in
-`frontend/src/lib/mark.json`. `src/components/Brand.tsx` renders it in the two
-headers, `public/favicon.svg` uses the same path data, and the touch icon and
-social preview card are rasterised from it:
+**Cloud OpenAI-compatible gateway** (Requesty and similar). Put the key only in `backend/.env`:
+
+```dotenv
+LLM_PROVIDER=openai_compatible
+LLM_PROVIDER_LABEL=requesty
+LLM_BASE_URL=https://router.requesty.ai/v1
+LLM_API_KEY=<your-key>
+LLM_MODEL=google/gemma-4-31b-it
+```
+
+Requesty's free tier is limited (200 requests/day, 20/minute, free models only). Adjust
+`LLM_MODEL` to a model the account can access. A local per-process cap (`LLM_DAILY_REQUEST_LIMIT`)
+applies as well.
+
+## Testing and CI
 
 ```bash
-npm run brand:assets
+# backend — isolated SQLite, mock jobs, LLM_PROVIDER=disabled, no network needed
+cd backend
+pip install -r requirements-dev.txt
+python -m pytest
 ```
 
-This rewrites `public/apple-touch-icon.png` (180×180) and `public/og.png`
-(1200×630). It needs Playwright, which is already a dev dependency.
-
-### Tailwind's source list is explicit
-
-`frontend/src/index.css` uses `@import "tailwindcss" source(none)` and then
-declares what to scan:
-
-```css
-@source "../index.html";
-@source "./**/*.{ts,tsx}";
+```bash
+# frontend — Vitest, no browser needed (deadline maths, trace summaries, labels, steps)
+cd frontend
+npm test
 ```
 
-This is deliberate. Tailwind's automatic detection otherwise walks the whole
-project folder, including `dist/` and the design gate's `.taste-skill/` output.
-Those hold built CSS with escaped class names (`.focus\:outline-none:focus`),
-which Tailwind reads back as classes to generate — so a rule deleted from the
-source reappears in the next build through the output that quoted it. If you add
-a file that carries Tailwind classes, add it to the `@source` list too.
-
-### Keyboard focus
-
-Focus is always visible and always where the user can see it:
-
-- `:focus-visible` draws a 2px vermilion ring, and `* { outline-color:
-  var(--color-accent) }` declares the colour up front so `transition-colors`
-  cannot fade the ring in from the button's own text colour.
-- `src/utils/focus-scroll.ts` scrolls a focused control into view **instantly**.
-  The page scrolls smoothly for anchors, but a smooth scroll on focus would
-  leave the focused control off-screen for about a second.
-- `Reveal` reveals a block immediately when focus enters it, so a control inside
-  a scroll-reveal block is never focused while still at opacity 0.
-
-## Verify the full flow
-
-1. Start the configured LLM provider, the backend, and the frontend. Open
-   http://127.0.0.1:5173 and confirm the **AI assistance** panel shows readiness,
-   not a provider name, endpoint, or model.
-2. Upload a text-based PDF. Confirm the resume summary, skills, and a generic
-   AI-assisted or template-fallback trace badge appear.
-3. Search for a role, draft an application, and open **Review draft**. Edit the
-   cover note or resume draft, save, and confirm the edited text persists.
-4. Approve the draft. Reopen the approved draft, change the text, and confirm
-   approval resets to `PENDING_APPROVAL`; approve the new text again.
-5. Start practice, submit an answer, and confirm rubric feedback plus a second
-   generic AI/fallback trace.
-6. Test fallback: stop the provider (or set `LLM_PROVIDER=disabled` and restart
-   the backend). The app should stay usable, show fallback drafting, and still
-   complete the flow with deterministic content.
-7. A 404 on `/api/resume/latest` in the browser console before the first upload
-   is expected.
-
-## Sessions
-
-The frontend creates an anonymous session UUID and sends it as
-`X-Session-Id`. All resumes, jobs, applications, interviews, traces, and audit
-events are scoped to that session. The backend also sets an `HttpOnly` cookie as a
-fallback.
+The suite is **134 backend tests + 17 frontend tests**. GitHub Actions
+(`.github/workflows/deploy.yml`) runs on every push and pull request: backend tests, frontend
+typecheck + build, frontend tests. The `deploy` job `needs: test`, runs only on `main`, and only
+after the test job passes.
 
 ## Configuration
 
-Copy `backend/.env.example` and adjust as needed. Useful settings:
+Copy `backend/.env.example` to `backend/.env` and adjust. Key backend variables:
 
 | Variable | Default | Purpose |
-|---|---|---|
-| `DATABASE_URL` | `sqlite:///placement.db` | SQLAlchemy URL; Neon uses `postgresql+psycopg://...?...sslmode=require` |
-| `DB_POOL_SIZE` | `5` | Postgres connection pool size |
-| `DB_MAX_OVERFLOW` | `5` | Postgres pool overflow |
-| `DB_POOL_RECYCLE_SECONDS` | `300` | Recycle idle Postgres connections |
-| `DB_CONNECT_TIMEOUT_SECONDS` | `10` | Postgres connection timeout |
+| --- | --- | --- |
+| `ENVIRONMENT` | `development` | `development`, `test` or `production` |
+| `DATABASE_URL` | `sqlite:///placement.db` | SQLAlchemy URL; Neon uses `postgresql+psycopg://USER:PASSWORD@HOST/DBNAME?sslmode=require` |
+| `DB_POOL_SIZE`, `DB_MAX_OVERFLOW` | `5`, `5` | Postgres connection pool |
+| `DB_POOL_RECYCLE_SECONDS`, `DB_CONNECT_TIMEOUT_SECONDS` | `300`, `10` | Postgres connection lifecycle |
 | `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Allowed frontend origins |
-| `JOBS_PROVIDER` | `auto` | `auto`, `live`, or `mock` |
-| `JOBS_API_URL` | `https://jobicy.com/api/v2/remote-jobs` | Live job source |
-| `JOBS_FETCH_COUNT` | `50` | Jobs fetched before query filtering |
-| `JOBS_CACHE_TTL_SECONDS` | `3600` | Cached job search TTL |
-| `LLM_PROVIDER` | `auto` | `auto`, `ollama`, `openai_compatible`, or `disabled` |
+| `JOBS_PROVIDER` | `auto` | `auto`, `live`, `mock` or `multi` (Jobicy + RemoteOK) |
+| `JOBS_API_URL`, `JOBS_API_URL_2` | Jobicy, RemoteOK | Live job sources |
+| `JOBS_FETCH_COUNT` | `50` | Listings fetched before filtering |
+| `JOBS_CACHE_TTL_SECONDS` | `3600` | Cached search TTL |
+| `LLM_PROVIDER` | `auto` | `auto`, `ollama`, `openai_compatible` or `disabled` |
 | `LLM_PROVIDER_LABEL` | empty | Display name, e.g. `requesty` |
 | `LLM_BASE_URL` | `https://router.requesty.ai/v1` | OpenAI-compatible base URL |
 | `LLM_API_KEY` | empty | Cloud provider key; backend only |
 | `LLM_MODEL` | `google/gemma-4-31b-it` | Cloud model ID |
 | `LLM_JSON_MODE` | `false` | Send `response_format` when supported |
-| `LLM_STATUS_CACHE_SECONDS` | `300` | Cache successful provider status |
 | `LLM_DAILY_REQUEST_LIMIT` | `180` | Local per-process cloud generation cap; `0` disables |
-| `OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Local Ollama server |
-| `OLLAMA_MODEL` | `qwen2.5-coder:7b` | Local model used for generation |
-| `LLM_TIMEOUT_SECONDS` | `120` | Per-request LLM timeout |
-| `LLM_MAX_TOKENS` | `600` | Maximum generated tokens |
-| `LLM_DOCUMENT_MAX_TOKENS` | `4000` | Token budget for the cover note + tailored resume in one response |
-| `LLM_CONTEXT_TOKENS` | `8192` | Ollama context window |
-| `MAX_UPLOAD_BYTES` | `8388608` | PDF upload limit |
-| `RATE_LIMIT_REQUESTS` | `120` | General API requests per window |
-| `RATE_LIMIT_UPLOAD_REQUESTS` | `12` | Resume uploads per window |
+| `LLM_TIMEOUT_SECONDS`, `LLM_MAX_TOKENS` | `120`, `600` | Per-request timeout and token budget |
+| `LLM_DOCUMENT_MAX_TOKENS` | `4000` | Budget for cover note + resume draft in one response |
+| `OLLAMA_BASE_URL`, `OLLAMA_MODEL` | `http://127.0.0.1:11434`, `qwen2.5-coder:7b` | Local Ollama |
+| `MAX_UPLOAD_BYTES` | `8388608` | PDF upload limit (8 MB) |
+| `RATE_LIMIT_REQUESTS`, `RATE_LIMIT_UPLOAD_REQUESTS` | `120`, `12` | Requests per session per minute; upload bucket |
+| `NEON_AUTH_BASE_URL`, `NEON_AUTH_JWKS_URL` | empty | Enable optional accounts (Neon Managed Better Auth) |
+| `SENTRY_DSN` | empty | Enable optional Sentry error tracking for unhandled server errors |
+| `SENTRY_TRACES_SAMPLE_RATE` | `0` | Sentry performance sampling (off by default) |
 
 Frontend variables (Vite only exposes `VITE_`-prefixed values):
 
 | Variable | Default | Purpose |
-|---|---|---|
+| --- | --- | --- |
 | `VITE_API_URL` | `http://127.0.0.1:8000/api` | Backend API base URL |
-| `VITE_SITE_URL` | `https://place-mark.vercel.app` | Absolute origin baked into the `og:`/`twitter:` tags |
+| `VITE_NEON_AUTH_URL` | empty | Neon Auth base URL; enables the sign-in / sign-up dialog |
+| `VITE_SITE_URL` | `https://place-mark.vercel.app` | Absolute origin baked into the `og:` / `twitter:` tags |
 
 ## API overview
 
-- `GET /api/health`, `GET /api/llm/status`, `GET /healthz`, `GET /readyz`
-- `GET /api/session`
-- `POST /api/resume/upload`, `GET /api/resume/latest`, `DELETE /api/resume/current`
-- `POST /api/jobs/search`
-- `POST /api/applications/draft`, `GET /api/applications`,
-  `PATCH /api/applications/{id}`, `POST /api/applications/{id}/approve`
-- `POST /api/interviews`, `POST /api/interviews/{id}/evaluate`,
+All routes are under `/api` unless noted. Every session-scoped route reads the `X-Session-Id`
+header (or the session cookie), and a `Bearer` token when signed in.
+
+- **Health & status:** `GET /api/health`, `GET /api/llm/status`, `GET /healthz`, `GET /readyz`
+- **Sessions & auth:** `GET /api/session`, `DELETE /api/session`, `GET /api/auth/config`,
+  `GET /api/auth/me`, `DELETE /api/auth/account`
+- **Resume:** `POST /api/resume/upload`, `GET /api/resume/latest`, `DELETE /api/resume/current`
+- **Jobs:** `POST /api/jobs/search`
+- **Applications:** `POST /api/applications/draft`, `GET /api/applications`,
+  `PATCH /api/applications/{id}`, `POST /api/applications/{id}/approve`,
+  `POST /api/applications/{id}/applied`, `GET /api/applications/{id}/export`,
+  `DELETE /api/applications/{id}`
+- **Deadlines:** `GET /api/applications/{id}/deadline.ics`, `GET /api/reminders`
+- **Interviews:** `POST /api/interviews`, `POST /api/interviews/{id}/evaluate`,
   `GET /api/interviews/{id}`, `GET /api/interviews`
-- `GET /api/dashboard`, `GET /api/traces`
+- **Observability:** `GET /api/dashboard`, `GET /api/traces`
 
 Errors use a consistent envelope:
 
 ```json
 {
-  "error": {"code": "job_not_found", "message": "Search for this job first."},
+  "error": { "code": "job_not_found", "message": "Search for this job first." },
   "request_id": "..."
 }
 ```
 
-## Free deployment: Vercel + Render + Neon
+## Deploy: Vercel + Render + Neon
 
-This stack is intended for a non-commercial demo. Vercel Hobby is for personal,
-non-commercial projects. Render Free web services sleep after 15 minutes of
-inactivity and take about a minute to wake. Neon Free includes 1 GB of storage
-and 100 CU-hours per project per month, and scales to zero after 5 minutes.
+Intended for a non-commercial demo. Render's free web service sleeps after 15 minutes of
+inactivity (the frontend shows a "waking the workspace" notice); Neon's free tier scales to zero
+after 5 minutes; Vercel Hobby is for non-commercial projects.
 
-### 1. Neon Postgres
+1. **Neon Postgres** — create a project, copy the pooled connection string, and set it as
+   `DATABASE_URL` in SQLAlchemy form with `?sslmode=require` (see the table above). Keep it only in
+   Render's environment. Do not use Render's free Postgres, which expires after 30 days.
+2. **Render backend** — create a Blueprint from the repo (`render.yaml` defines the free Python web
+   service with root `backend`). Set the secrets `DATABASE_URL`, `CORS_ORIGINS` (the final Vercel
+   origin) and `LLM_API_KEY`; optionally `SENTRY_DSN`. Verify `/healthz` and `/readyz`. Migrations
+   run on startup. The free filesystem is ephemeral, so do not switch back to SQLite.
+3. **Vercel frontend** — import the repo with Root Directory `frontend`, set
+   `VITE_API_URL=https://<render-service>/api` (and optionally `VITE_NEON_AUTH_URL`,
+   `VITE_SITE_URL`), and deploy. Add the final Vercel URL to Render's `CORS_ORIGINS` and redeploy.
+   CORS allows every `*.vercel.app` origin via regex, so previews can call the backend too.
 
-1. Create a Neon project and copy its pooled connection string.
-2. Convert it to SQLAlchemy's psycopg form and require TLS:
+Deployment checks: open the Vercel URL after the service has been idle and confirm the wake notice
+clears; upload a resume, search, draft, edit, approve, mark applied and download the export; confirm
+the public API and traces never expose provider, model or endpoint details; confirm the app works
+in deterministic fallback mode.
 
-   ```dotenv
-   DATABASE_URL=postgresql+psycopg://USER:PASSWORD@HOST/DBNAME?sslmode=require
-   ```
+## Design notes
 
-3. Keep this URL only in the Render backend environment. Do not use Render's
-   free Postgres, which expires after 30 days.
+- **Brand mark** — "Placemark" (four corner brackets around one solid square) is defined once in
+  `frontend/src/lib/mark.json`. `src/components/Brand.tsx` renders it in both headers, `public/favicon.svg`
+  uses the same geometry, and `public/apple-touch-icon.png` (180×180) and `public/og.png` (1200×630)
+  are generated from it with `npm run brand:assets` (Playwright).
+- **Keyboard focus** — a 2px vermilion `:focus-visible` ring that lands on the first painted frame
+  (`transition-colors` cannot fade it in); focus scrolls into view instantly; scroll-reveal blocks
+  reveal immediately when focus enters them.
+- **Tailwind source list** — `src/index.css` scans only `../index.html` and `./**/*.{ts,tsx}` with
+  `@import "tailwindcss" source(none)`. Without that, Tailwind walks `dist/` and gate output and
+  reads escaped class names back as classes to generate. Add any new class-bearing file to the
+  `@source` list.
+- **Accessibility** — semantic landmarks, skip link, focus trapping in dialogs, labelled controls,
+  reduced-motion support, and a text-first palette with contrast-checked tones.
 
-### 2. Render backend
+## Project layout
 
-1. Create a Render Blueprint from the repository. `render.yaml` defines the
-   free Python web service with root `backend`.
-2. Set these secret environment variables in Render:
-   - `DATABASE_URL` — the Neon pooled URL above
-   - `CORS_ORIGINS` — the final Vercel origin, with no trailing slash
-   - `LLM_API_KEY` — a rotated backend-only key
-3. Deploy, then verify:
-   - `https://<render-service>/healthz`
-   - `https://<render-service>/readyz`
-4. Alembic migrations run automatically during FastAPI startup. The free
-   backend has no persistent disk; do not switch it back to SQLite.
+```text
+placement-copilot/
+├─ .github/workflows/deploy.yml   CI: pytest + vitest + typecheck + build → deploy on main
+├─ backend/
+│  ├─ app/
+│  │  ├─ agents.py               Resume / Job / Document / Interview / Application agents
+│  │  ├─ grounding.py            pattern guard + semantic-audit helpers
+│  │  ├─ tools.py                skill vocabulary & aliases, PDF parsing, deterministic drafts, rubric
+│  │  ├─ observability.py        optional Sentry wiring
+│  │  ├─ middleware.py           session, rate limit, request IDs
+│  │  ├─ routers/ · services/ · providers/
+│  │  └─ models.py · schemas.py · config.py · main.py · errors.py · deps.py · db.py
+│  ├─ migrations/                Alembic
+│  ├─ data/mock_jobs.json
+│  ├─ tests/                     134 pytest tests (API, grounding, skills, PDF, auth, observability…)
+│  └─ requirements.txt · requirements-dev.txt
+├─ frontend/
+│  ├─ src/
+│  │  ├─ components/             Landing, Workspace, steps/, dialogs, Brand, ui
+│  │  ├─ lib/                    auth, deadlines, roles, steps, agents, mark.json
+│  │  ├─ api/                    client.ts, types.ts
+│  │  ├─ utils/                  focus-scroll.ts, cn.ts
+│  │  └─ **/*.test.ts            17 Vitest tests
+│  ├─ public/                    favicon.svg, apple-touch-icon.png, og.png
+│  ├─ scripts/brand-assets.mjs
+│  └─ vercel.json · vite.config.ts
+├─ docs/                         architecture.md, known-gaps.md, plan.md, accounts.md,
+│                                calendar-reminders.md, screenshots/
+├─ render.yaml
+├─ PRODUCT.md
+└─ README.md
+```
 
-CORS allows every `*.vercel.app` origin (production + PR previews) via an
-origin regex, so preview deployments can call the backend without adding each
-origin manually.
+## Documentation
 
-### 3. Vercel frontend
+- [docs/architecture.md](docs/architecture.md) — request flow, data model, jobs pipeline
+- [docs/known-gaps.md](docs/known-gaps.md) — what is deliberately not built, and what's next
+- [docs/plan.md](docs/plan.md) — production roadmap
+- [docs/accounts.md](docs/accounts.md) — optional Neon Managed Better Auth setup
+- [docs/calendar-reminders.md](docs/calendar-reminders.md) — deadline reminders and ICS export
+- [PRODUCT.md](PRODUCT.md) — product brief, voice and constraints
 
-1. Import the repository and set the Root Directory to `frontend`.
-2. Set `VITE_API_URL=https://<render-service>/api`.
-3. Deploy. `frontend/vercel.json` uses the Vite build and `dist` output.
-4. Add the final Vercel URL to Render's `CORS_ORIGINS` and redeploy the backend.
-   Add preview domains only if preview deployments need API access.
+## Honest limits
 
-### 4. Deployment checks
-
-1. Open the Vercel URL after the Render service has been idle. Confirm the
-   “waking the workspace” notice appears and the first request completes.
-2. Upload a resume, search, draft, edit, approve, and edit the approved draft.
-3. Confirm the public API and traces never expose provider, model, endpoint, or
-   model-list details.
-4. Confirm the workspace remains usable in deterministic fallback mode.
-
-## Production notes
-
-- Render's current Python 3.14 runtime works; pin a specific Python version in Docker/CI for reproducible builds.
-- SQLite with WAL is fine for local development. Use Neon Postgres on Render
-  because the free filesystem is ephemeral.
-- Generate content with an LLM only behind a provider abstraction with a
-  deterministic fallback; never fabricate resume facts.
-- Keep cloud provider keys in the backend environment only. The app caps cloud
-  generation at `LLM_DAILY_REQUEST_LIMIT` per backend process; use a shared counter
-  before running multiple workers because Requesty's free tier is limited to 200
-  requests per day.
-- Export approved drafts to PDF or `.docx` next; calendar deadline export already ships.
-- See [docs/plan.md](docs/plan.md) for the full production roadmap.
-
-## Job sources
-
-The Job Agent searches multiple free, no-auth providers:
-
-- **Jobicy** (`jobs_api_url`) — general remote job listings.
-- **RemoteOK** (`jobs_api_url_2`) — remote-first roles with location tags.
-
-Set `JOBS_PROVIDER=multi` in the Render backend environment to search both
-providers and merge results. Default is `auto` (Jobicy first, mock fallback).
-Results are ranked against your resume skills and an optional location filter.
+- No submission endpoint: Placemark prepares documents; the student sends them.
+- Reminders live in the browser (`localStorage`) and calendar alarms come from the ICS export —
+  no email is sent.
+- The LLM has a deterministic fallback; traces show which mode ran without exposing provider
+  details.
+- Accounts are optional; anonymous workspaces are purged after 30 days of inactivity, and a
+  signed-in account's workspace is never auto-deleted (the student can delete it at any time).
+- Error tracking is optional and off unless `SENTRY_DSN` is set. See
+  [docs/known-gaps.md](docs/known-gaps.md) for the full, honest inventory.

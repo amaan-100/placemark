@@ -26,7 +26,7 @@ React/TypeScript SPA
 - `sessions` — anonymous workspace identity.
 - `resumes` — extracted text and skill facts, scoped to a session.
 - `jobs` — normalized live/mock jobs with stable internal IDs and a search TTL.
-- `applications` — drafts with `PENDING_APPROVAL` -> `APPROVED` state.
+- `applications` — drafts with `PENDING_APPROVAL` -> `APPROVED` -> `APPLIED` state.
 - `interviews` — goal, current question/answer/score, `turn_count`, `max_turns`,
   and accumulated `weak_areas`.
 - `interview_turns` — one row per answered turn (question, answer, score,
