@@ -3,7 +3,12 @@ from typing import Any
 
 from .config import settings
 from .grounding import clean_cover as _clean_cover
-from .grounding import traceable_resume
+from .grounding import (
+    drop_numbered_lines,
+    numbered_draft_lines,
+    parse_line_numbers,
+    traceable_resume,
+)
 from .providers.llm import complete_json, complete_text, fallback_meta
 from .tools import (
     RUBRIC_WEIGHTS,
@@ -32,6 +37,11 @@ DOCUMENT_SYSTEM = (
     "You write truthful application documents. Use only facts explicitly "
     "present in the candidate's resume. Never invent experience, metrics, "
     "degrees, or skills. Return only valid JSON."
+)
+
+RESUME_AUDIT_SYSTEM = (
+    "You audit a tailored resume draft against the candidate's original "
+    "resume. Return only valid JSON."
 )
 
 QUESTION_SYSTEM = (
@@ -180,6 +190,62 @@ class JobAgent:
         return rank_jobs(jobs, skills, goal, location)
 
 
+async def _semantic_resume_audit(
+    draft: str,
+    source: str,
+    job: dict,
+    fallback: str,
+) -> tuple[str, dict[str, Any]]:
+    """Second grounding pass: ask the model which draft lines the resume does not support.
+
+    The pattern guard is cheap and deterministic; this catches a rewritten
+    line that keeps every number, name and skill but changes what the resume
+    actually says. Flagged lines are dropped and the rest re-checked. When the
+    model cannot answer, the pattern-approved draft is kept; when the drop
+    costs the draft something it needs, the deterministic draft is used.
+    """
+    numbered = numbered_draft_lines(draft)
+    if not numbered:
+        return draft, {"used": False, "dropped": 0}
+    listing = "\n".join(f"{number}: {line}" for number, line in numbered)
+    prompt = (
+        "You audit a tailored resume draft against the candidate's original "
+        "resume.\n"
+        "A line is supported when the original resume states the same fact. "
+        "Rewording is fine; a new fact, a changed number, a skill the resume "
+        "does not name, or a stronger claim than the resume makes is not.\n"
+        "Below is the original resume, then the draft with every non-empty "
+        "line numbered.\n"
+        'Return JSON with one key, "unsupported": an array of the numbers of '
+        "the draft lines that are NOT supported by the original resume. Do not "
+        "list section headings or the candidate's name and contact lines. If "
+        "every line is supported, return an empty array. Return only JSON.\n\n"
+        f"ORIGINAL RESUME:\n{source[:12000]}\n\n"
+        f"DRAFT (numbered):\n{listing[:8000]}"
+    )
+    payload, meta = await complete_json(RESUME_AUDIT_SYSTEM, prompt, max_tokens=500)
+    if not payload:
+        return draft, {**meta, "used": False, "dropped": 0}
+    numbers = parse_line_numbers(payload.get("unsupported"))
+    if numbers is None:
+        return draft, {**meta, "used": False, "dropped": 0, "error": "invalid_output"}
+    if not numbers:
+        return draft, {**meta, "used": True, "dropped": 0}
+    trimmed = drop_numbered_lines(draft, numbers)
+    rechecked = traceable_resume(trimmed, source, job) if trimmed else None
+    if not rechecked:
+        # Dropping the flagged lines cost the draft something it needs (for
+        # example every job-relevant skill). Use the deterministic draft.
+        return fallback, {
+            **meta,
+            "used": True,
+            "dropped": len(numbers),
+            "fallback": True,
+        }
+    rechecked = merge_deterministic_summary(rechecked, fallback)
+    return rechecked, {**meta, "used": True, "dropped": len(numbers)}
+
+
 class DocumentAgent:
     """Writes the two documents a candidate sends with an application.
 
@@ -260,6 +326,7 @@ class DocumentAgent:
             else None
         )
         resume_used = grounded_resume is not None
+        semantic_meta: dict[str, Any] = {"used": False, "dropped": 0}
         if not grounded_resume:
             grounded_resume = fallback_resume
         else:
@@ -269,10 +336,18 @@ class DocumentAgent:
             grounded_resume = merge_deterministic_summary(
                 grounded_resume, fallback_resume
             )
+            # Semantic pass: a line that keeps every checked fact but changes
+            # what the resume says is caught here and dropped.
+            grounded_resume, semantic_meta = await _semantic_resume_audit(
+                grounded_resume, resume, job, fallback_resume
+            )
+            if semantic_meta.get("fallback"):
+                resume_used = False
 
         return grounded_resume, cleaned_cover, {
             **meta,
             "used": cover_used and resume_used,
+            "semantic": semantic_meta,
             "cover": {
                 "used": cover_used,
                 "error": None if cover_used else "invalid_output",

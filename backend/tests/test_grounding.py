@@ -1,11 +1,17 @@
 """Tests for the tailored resume draft and the grounding guards behind it."""
 
 import asyncio
+import re
 
 from app import agents
 from app.agents import orchestrator
 from app.config import settings
-from app.grounding import traceable_resume
+from app.grounding import (
+    drop_numbered_lines,
+    numbered_draft_lines,
+    parse_line_numbers,
+    traceable_resume,
+)
 from app.tools import deterministic_document, merge_deterministic_summary, tailored_resume
 
 RESUME = """Aarav Sharma
@@ -348,5 +354,163 @@ def test_draft_agent_falls_back_when_the_model_returns_nothing(monkeypatch):
     resume, cover, meta = asyncio.run(orchestrator.docs.draft(RESUME, JOB))
 
     assert meta["used"] is False
+    assert "Targeting Backend Engineer Intern" in resume
+    assert cover.startswith("Dear Hiring Team,")
+
+
+# --- semantic pass ---------------------------------------------------------
+
+SEMANTIC_COVER = (
+    "Dear Hiring Team,\n\n"
+    "I am applying for the Backend Engineer Intern role at Northwind. "
+    "I built a Flask API with Python and SQL.\n\n"
+    "Sincerely,\nAarav Sharma"
+)
+
+SEMANTIC_DRAFT = (
+    "Aarav Sharma\n"
+    "Bengaluru, India\n"
+    "aarav.sharma@example.com\n"
+    "\n"
+    "Skills\n"
+    "Python, SQL, PostgreSQL, Docker, REST APIs, FastAPI, React, Figma\n"
+    "\n"
+    "Experience\n"
+    "Software Development Intern, Halcyon Labs, Bengaluru\n"
+    "Built internal React dashboards using Python and SQL.\n"
+    "Collaborated with enterprise clients on accessibility audits.\n"
+    "\n"
+    "Education\n"
+    "B.Tech, Computer Science and Engineering, National Institute of Technology, Surathkal, 2021-2026.\n"
+)
+
+
+def _audit_fake(
+    payload: dict,
+    flagged_text: str | None = None,
+    audit_none: bool = False,
+):
+    """Fake complete_json: first call drafts, second answers the semantic audit."""
+    calls = {"count": 0}
+
+    async def complete_json(system, prompt, **kwargs):
+        calls["count"] += 1
+        meta = {
+            "provider": "test",
+            "model": "test/model",
+            "used": True,
+            "latency_ms": 1,
+            "error": None,
+        }
+        if calls["count"] == 1:
+            return payload, meta
+        if audit_none:
+            return None, {**meta, "used": False, "error": "rate_limited"}
+        flagged: list[int] = []
+        if flagged_text:
+            for line in prompt.splitlines():
+                match = re.match(r"^(\d+): (.*)$", line)
+                if match and flagged_text in match.group(2):
+                    flagged.append(int(match.group(1)))
+        return {"unsupported": flagged}, meta
+
+    return complete_json, calls
+
+
+def test_numbered_draft_lines_and_drop():
+    draft = "Name\n\nSummary\nGood line.\nBad line.\nSkills\nPython"
+    assert numbered_draft_lines(draft) == [
+        (1, "Name"),
+        (2, "Summary"),
+        (3, "Good line."),
+        (4, "Bad line."),
+        (5, "Skills"),
+        (6, "Python"),
+    ]
+    assert parse_line_numbers([4, "9", True, "nonsense"]) == {4, 9}
+    assert parse_line_numbers("not a list") is None
+
+    trimmed = drop_numbered_lines(draft, {4})
+    assert "Bad line." not in trimmed
+    assert "Good line." in trimmed
+
+
+def test_drop_numbered_lines_never_drops_a_heading():
+    draft = "Name\nSummary\nGood line.\nSkills\nPython"
+    trimmed = drop_numbered_lines(draft, {2, 4})
+    assert "Summary" in trimmed
+    assert "Skills" in trimmed
+    assert "Good line." in trimmed
+    assert "Python" in trimmed
+
+
+def test_semantic_audit_drops_a_line_the_resume_does_not_support(monkeypatch):
+    _enable_llm(monkeypatch)
+    payload = {"cover_note": SEMANTIC_COVER, "resume_draft": SEMANTIC_DRAFT}
+    fake, calls = _audit_fake(payload, flagged_text="Collaborated with enterprise clients")
+    monkeypatch.setattr(agents, "complete_json", fake)
+
+    resume, cover, meta = asyncio.run(orchestrator.docs.draft(RESUME, JOB))
+
+    assert calls["count"] == 2, "the pattern draft and the semantic audit both ran"
+    assert meta["semantic"]["used"] is True
+    assert meta["semantic"]["dropped"] == 1
+    assert meta["resume"]["used"] is True
+    assert meta["used"] is True
+    assert "Collaborated with enterprise clients" not in resume
+    assert "Built internal React dashboards using Python and SQL." in resume
+    assert cover.startswith("Dear Hiring Team,")
+
+
+def test_semantic_audit_keeps_a_clean_draft(monkeypatch):
+    _enable_llm(monkeypatch)
+    clean_draft = SEMANTIC_DRAFT.replace(
+        "Collaborated with enterprise clients on accessibility audits.\n", ""
+    )
+    payload = {"cover_note": SEMANTIC_COVER, "resume_draft": clean_draft}
+    fake, calls = _audit_fake(payload)
+    monkeypatch.setattr(agents, "complete_json", fake)
+
+    resume, cover, meta = asyncio.run(orchestrator.docs.draft(RESUME, JOB))
+
+    assert calls["count"] == 2
+    assert meta["semantic"]["used"] is True
+    assert meta["semantic"]["dropped"] == 0
+    assert "Built internal React dashboards using Python and SQL." in resume
+
+
+def test_semantic_audit_fails_open_when_the_model_is_unavailable(monkeypatch):
+    _enable_llm(monkeypatch)
+    payload = {"cover_note": SEMANTIC_COVER, "resume_draft": SEMANTIC_DRAFT}
+    fake, calls = _audit_fake(payload, audit_none=True)
+    monkeypatch.setattr(agents, "complete_json", fake)
+
+    resume, cover, meta = asyncio.run(orchestrator.docs.draft(RESUME, JOB))
+
+    assert calls["count"] == 2
+    assert meta["semantic"]["used"] is False
+    # The pattern-approved draft is kept when the semantic pass cannot answer.
+    assert meta["resume"]["used"] is True
+    assert "Collaborated with enterprise clients" in resume
+
+
+def test_semantic_audit_falls_back_when_dropping_loses_required_skills(monkeypatch):
+    _enable_llm(monkeypatch)
+    payload = {"cover_note": SEMANTIC_COVER, "resume_draft": SEMANTIC_DRAFT}
+    # Flag every line that names the job-relevant skills (the summary and the
+    # skills list), so the drop leaves the draft without what the role needs.
+    fake, calls = _audit_fake(
+        payload,
+        flagged_text="Python, SQL, PostgreSQL, Docker, REST APIs, FastAPI",
+    )
+    monkeypatch.setattr(agents, "complete_json", fake)
+
+    resume, cover, meta = asyncio.run(orchestrator.docs.draft(RESUME, JOB))
+
+    assert calls["count"] == 2
+    assert meta["semantic"].get("fallback") is True
+    assert meta["semantic"]["dropped"] >= 2
+    assert meta["resume"]["used"] is False
+    # The deterministic draft replaces a semantic pass that gutted the resume.
     assert "Targeting Backend Engineer Intern" in resume
     assert cover.startswith("Dear Hiring Team,")

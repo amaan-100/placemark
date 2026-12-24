@@ -14,7 +14,8 @@ Shipped and verified on `main`:
 
 - Resume parsing with grounded, validated skill extraction
 - Live job search (Jobicy + RemoteOK) with ranking and mock fallback
-- Per-job cover note + role-targeted resume draft, grounded line by line
+- Per-job cover note + role-targeted resume draft, grounded line by line by a
+  pattern guard and an LLM semantic audit
 - Server-enforced approval gate with a full audit trail
 - `APPLIED` status: the student records that they sent the approved documents
 - One-file download of the approved cover note and resume draft
@@ -23,7 +24,7 @@ Shipped and verified on `main`:
 - Mock interviews with a weighted rubric and weak-area tracking
 - Accounts with cross-device sessions (Neon Managed Better Auth)
 - Workspace and account deletion, 30-day anonymous retention
-- **122 backend tests**, run in CI on every push, live on Render + Vercel + Neon
+- **128 backend tests**, run in CI on every push, live on Render + Vercel + Neon
 - A drawn brand mark — one SVG geometry behind the tab icon, both headers, the
   touch icon and the social preview card
 - Keyboard focus that is always visible: every tab stop shows a vermilion ring
@@ -179,35 +180,36 @@ each settled row of the approval queue; the export is recorded in the trace as
 Each document can still be copied to the clipboard one at a time, and nothing
 is submitted anywhere.
 
-### 2.4 The resume draft is re-targeted, but the guard is pattern-based
+### 2.4 The resume draft is re-targeted, with a pattern guard and a semantic pass
 
-**What:** the Document Agent now writes a genuinely role-targeted resume. It
-reorders the sections and the entries inside them so the work that matches the
-posting comes first, drops entries with nothing to do with the posting, rewrites
-the summary around the skills the two documents share, and tightens the wording.
-Every line goes through a grounding guard first: numbers, named entities, and
-skills have to exist in the uploaded resume, and the skills that make the
-candidate relevant to the job have to survive the rewrite. A line that cannot be
-proven is dropped rather than repaired, and if the rewrite loses the job-relevant
-skills entirely the deterministic draft is used instead.
+**What:** the Document Agent writes a genuinely role-targeted resume. It reorders
+the sections and the entries inside them so the work that matches the posting
+comes first, drops entries with nothing to do with the posting, rewrites the
+summary around the skills the two documents share, and tightens the wording.
 
-**What is still weak:** the guard is pattern-based, not semantic. It knows the
-shapes of invented experience — invented years, percentages, employers,
-certifications, "led a team" — and it checks every number, named entity, and
-skill against the source. It does not understand meaning, so a rewritten line
-that preserves every checked fact while changing what it says would pass. The
-guard also drops a line rather than editing it, which means a good line can be
-lost over one word it cannot place; when that happens the deterministic summary
-takes its place so the draft still names the role.
+Every line goes through two grounding passes:
 
-**Why it matters:** the pitch deck says the Document Agent drafts "a
-job-specific cover note and tailored resume". Both are tailored now. The honest
-claim is that the output is *checkable* line by line, not that it is proven
-true.
+1. **Pattern guard (deterministic, always on).** Numbers, named entities, and
+   skills have to exist in the uploaded resume, and the skills that make the
+   candidate relevant to the job have to survive the rewrite. A line that cannot
+   be proven is dropped, not repaired.
+2. **Semantic audit (LLM, when an LLM is configured).** The surviving draft is
+   numbered and sent back with the original resume. The model returns the
+   numbers of lines the resume does not actually support; those lines are
+   dropped and the rest re-checked through the same guard. If the model cannot
+   answer, the pattern-approved draft is kept (the pass fails open); if the drop
+   loses the job-relevant skills, the deterministic draft is used instead. The
+   `semantic` block in the draft meta records `used`, `dropped` and any
+   `fallback`.
 
-**Fix, for real:** a semantic check — an embedding or an LLM judge that compares
-each generated claim against the source sentence it came from — replacing the
-pattern list. The pattern guard stays as the cheap first pass.
+The guard also drops a line rather than editing it, which means a good line can
+be lost over one word it cannot place; when that happens the deterministic
+summary takes its place so the draft still names the role.
+
+**What is still weak:** the semantic pass audits the resume draft only. The
+cover note is still guarded by the pattern check alone. And both passes are
+judgements, not proofs — the honest claim is that the output is *checkable*
+line by line, not that it is proven true.
 
 ### 2.5 PDF extraction robustness
 
@@ -389,14 +391,13 @@ PS-06", which is the event name rather than the product name.
 
 If work resumes on this project, the sequence that adds the most value per hour:
 
-1. **Semantic grounding check** — the pattern guard is the weak link in the
-   tailored resume (see 2.4)
-2. **Error tracking** — observability before any further growth
-3. **PDF extraction fixtures** — multi-column and table resumes (see 2.5)
-4. **Frontend tests** — the build checks types, not behaviour; CI is there to run them
+1. **Error tracking** — observability before any further growth
+2. **PDF extraction fixtures** — multi-column and table resumes (see 2.5)
+3. **Frontend tests** — the build checks types, not behaviour; CI is there to run them
 
 Done since this list was written: CI with tests, the brand mark and assets, the
 skill aliases and expanded vocabulary, the sign-in workspace warning, the
-`APPLIED` status, and the approved-draft export (see 1.1, 1.3, 2.1, 2.2, 2.3, 3.1).
+`APPLIED` status, the approved-draft export, and the semantic resume audit
+(see 1.1, 1.3, 2.1, 2.2, 2.3, 2.4, 3.1).
 
 Everything beyond that is genuine but lower urgency.

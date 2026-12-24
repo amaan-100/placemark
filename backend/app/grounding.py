@@ -529,3 +529,41 @@ def traceable_resume(
             return None
 
     return text
+
+
+def numbered_draft_lines(draft: str) -> list[tuple[int, str]]:
+    """(number, line) for each non-empty line of the draft, 1-based."""
+    return [
+        (number, line)
+        for number, line in enumerate(
+            (line for line in draft.splitlines() if line.strip()), start=1
+        )
+    ]
+
+
+def parse_line_numbers(value: object) -> set[int] | None:
+    """Read a model's list of flagged line numbers; None when it is not a list."""
+    if not isinstance(value, list):
+        return None
+    numbers: set[int] = set()
+    for item in value:
+        if isinstance(item, bool):
+            continue
+        if isinstance(item, int):
+            numbers.add(item)
+        elif isinstance(item, str) and item.strip().isdigit():
+            numbers.add(int(item.strip()))
+    return numbers
+
+
+def drop_numbered_lines(draft: str, numbers: set[int]) -> str:
+    """Remove the flagged non-empty lines. Headings are never dropped."""
+    kept: list[str] = []
+    number = 0
+    for line in draft.splitlines():
+        if line.strip():
+            number += 1
+            if number in numbers and not _is_heading(line):
+                continue
+        kept.append(line)
+    return "\n".join(kept).strip()
