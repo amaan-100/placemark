@@ -1,10 +1,37 @@
 ﻿import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Loader2, X } from "lucide-react";
+import { api } from "../api/client";
 import { authClient, getAccessToken } from "../lib/auth";
 import { Btn, EASE } from "./ui";
 
 type Mode = "signIn" | "signUp";
+
+/**
+ * Does this browser hold work saved without an account?
+ *
+ * The resume, applications and interviews all live in the anonymous session,
+ * so the server's own counters answer it. A failure reads as "nothing to
+ * warn about" rather than blocking sign-in.
+ */
+async function hasAnonymousWork(): Promise<boolean> {
+  try {
+    const [dashboard, resume] = await Promise.all([
+      api.getDashboard().catch(() => null),
+      api
+        .getLatestResume()
+        .then(() => true)
+        .catch(() => false),
+    ]);
+    return Boolean(
+      resume ||
+        (dashboard &&
+          (dashboard.applications > 0 || dashboard.interviews > 0)),
+    );
+  } catch {
+    return false;
+  }
+}
 
 export function AuthDialog({
   open,
@@ -20,20 +47,38 @@ export function AuthDialog({
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Work done in this browser without an account. If there is any, a sign-in
+  // switches to the account's workspace and that work stays behind, so the
+  // student is told before the switch happens.
+  const [anonymousWork, setAnonymousWork] = useState(false);
+  const [confirmSwitch, setConfirmSwitch] = useState(false);
+  const workCheckRef = useRef<Promise<boolean> | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const reduce = useReducedMotion();
+  // Read through refs so the effects below do not re-run (and clear the typed
+  // password) when a prop or `busy` changes identity — only when the dialog
+  // opens or closes.
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    if (open) {
+      setError(null);
+      setPassword("");
+    }
+  }, [open]);
 
   useEffect(() => {
     if (!open) {
       return;
     }
-    setError(null);
-    setPassword("");
     const previous = document.activeElement as HTMLElement | null;
     const timer = window.setTimeout(() => panelRef.current?.focus(), 60);
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !busy) {
-        onClose();
+      if (event.key === "Escape" && !busyRef.current) {
+        onCloseRef.current();
       }
       if (event.key === "Tab" && panelRef.current) {
         const elements = panelRef.current.querySelectorAll<HTMLElement>(
@@ -64,27 +109,45 @@ export function AuthDialog({
       document.body.style.overflow = "";
       previous?.focus?.();
     };
-  }, [open, busy, onClose]);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) {
+      setConfirmSwitch(false);
+      workCheckRef.current = null;
+      return undefined;
+    }
+    let active = true;
+    setAnonymousWork(false);
+    const check = hasAnonymousWork();
+    workCheckRef.current = check;
+    void check.then((hasWork) => {
+      if (active) {
+        setAnonymousWork(hasWork);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!confirmSwitch) {
+      return undefined;
+    }
+    const timer = window.setTimeout(() => panelRef.current?.focus(), 30);
+    return () => window.clearTimeout(timer);
+  }, [confirmSwitch]);
 
   if (!authClient) {
     return null;
   }
 
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const performAuth = async () => {
     if (!authClient) {
       return;
     }
     const cleanEmail = email.trim().toLowerCase();
-    if (!cleanEmail || !cleanEmail.includes("@")) {
-      setError("Enter a valid email address.");
-      return;
-    }
-    if (password.length < 8) {
-      setError("Password must be at least 8 characters.");
-      return;
-    }
-
     setBusy(true);
     setError(null);
     try {
@@ -101,6 +164,7 @@ export function AuthDialog({
         setError(
           result.error.message ?? "That did not work. Check your details.",
         );
+        setConfirmSwitch(false);
         return;
       }
 
@@ -121,9 +185,53 @@ export function AuthDialog({
           ? caught.message
           : "That did not work. Try again.",
       );
+      setConfirmSwitch(false);
     } finally {
       setBusy(false);
     }
+  };
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!authClient) {
+      return;
+    }
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes("@")) {
+      setError("Enter a valid email address.");
+      return;
+    }
+    if (password.length < 8) {
+      setError("Password must be at least 8 characters.");
+      return;
+    }
+
+    // Signing up creates a fresh workspace, so the browser's anonymous work is
+    // adopted rather than abandoned. Only signing in to an account that already
+    // has a workspace can leave this browser's work behind.
+    if (mode === "signIn" && !confirmSwitch) {
+      // The check that warmed this state when the dialog opened may not have
+      // finished yet (it hit the server); confirm it now rather than guessing.
+      let hasWork = anonymousWork;
+      if (!hasWork) {
+        setBusy(true);
+        try {
+          const check = workCheckRef.current ?? hasAnonymousWork();
+          workCheckRef.current = check;
+          hasWork = await check;
+        } finally {
+          setBusy(false);
+        }
+      }
+      if (hasWork) {
+        setAnonymousWork(true);
+        setError(null);
+        setConfirmSwitch(true);
+        return;
+      }
+    }
+
+    await performAuth();
   };
 
   return (
@@ -158,11 +266,16 @@ export function AuthDialog({
                   id="auth-title"
                   className="font-display text-2xl font-semibold"
                 >
-                  {mode === "signIn" ? "Sign in" : "Create an account"}
+                  {confirmSwitch
+                    ? "Signing in switches workspaces"
+                    : mode === "signIn"
+                      ? "Sign in"
+                      : "Create an account"}
                 </h2>
                 <p className="mt-1 text-sm text-inksoft">
-                  Keep this workspace on every device. Your resume, drafts, and
-                  practice history follow you.
+                  {confirmSwitch
+                    ? "Your account has its own workspace."
+                    : "Keep this workspace on every device. Your resume, drafts, and practice history follow you."}
                 </p>
               </div>
               <button
@@ -175,6 +288,36 @@ export function AuthDialog({
               </button>
             </div>
 
+            {confirmSwitch ? (
+              <div className="mt-6">
+                <p className="text-sm leading-relaxed text-inksoft">
+                  This browser has a resume, drafts or practice history saved
+                  without an account. Signing in switches to your account&rsquo;s
+                  workspace — if that workspace already has data, the work saved
+                  in this browser stays behind and will not appear in your
+                  account.
+                </p>
+                <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                  <Btn
+                    variant="ghost"
+                    onClick={() => setConfirmSwitch(false)}
+                    disabled={busy}
+                  >
+                    Stay signed out
+                  </Btn>
+                  <Btn onClick={() => void performAuth()} disabled={busy}>
+                    {busy ? (
+                      <Loader2
+                        className="h-4 w-4 animate-spin"
+                        aria-hidden="true"
+                      />
+                    ) : null}
+                    Sign in and switch
+                  </Btn>
+                </div>
+              </div>
+            ) : (
+              <>
             <form onSubmit={submit} className="mt-6 space-y-4">
               <div>
                 <label htmlFor="auth-email" className="text-sm font-medium">
@@ -247,6 +390,8 @@ export function AuthDialog({
                 {mode === "signIn" ? "Create one" : "Sign in"}
               </button>
             </p>
+              </>
+            )}
           </motion.div>
         </motion.div>
       ) : null}

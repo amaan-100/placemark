@@ -132,6 +132,8 @@ export function Workspace({ onExit }: { onExit: () => void }) {
   const [authOpen, setAuthOpen] = useState(false);
   const [authEnabled, setAuthEnabled] = useState(false);
   const [accountEmail, setAccountEmail] = useState<string | null>(null);
+  const authStateRef = useRef({ authEnabled, accountEmail });
+  authStateRef.current = { authEnabled, accountEmail };
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [llmFailed, setLlmFailed] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
@@ -421,8 +423,11 @@ export function Workspace({ onExit }: { onExit: () => void }) {
         setQuery((current) => (current.trim() ? current : defaultQueryFromSkills(uploaded.facts.skills)));
         await Promise.all([refreshDashboard(), refreshTraces()]);
         // Soft prompt: the resume is now real work worth keeping, so offer an
-        // account — once, and never blocking the workspace.
-        if (authEnabled && !accountEmail && !authPrompted.current) {
+        // account — once, and never blocking the workspace. Read the latest
+        // auth state through a ref: the upload can outlast the auth-config
+        // request that started when the workspace opened.
+        const { authEnabled: authOn, accountEmail: signedInAs } = authStateRef.current;
+        if (authOn && !signedInAs && !authPrompted.current) {
           authPrompted.current = true;
           setAuthOpen(true);
         }

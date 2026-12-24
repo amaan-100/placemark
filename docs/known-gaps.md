@@ -71,15 +71,22 @@ and the anonymous drafts are orphaned.
 
 **Why it matters:** it is silent data loss. No error, no warning.
 
-**Fix (cheap):** a confirmation dialog explaining that signing in will switch
-workspaces and the browser's drafts will not carry over. No backend change.
+**Done (the warning):** signing in from a browser that holds anonymous work now
+stops at a confirmation step first: "Signing in switches workspaces". It says
+the browser's resume, drafts and practice history stay behind if the account
+already has a workspace, and offers **Stay signed out** or **Sign in and
+switch**. Signing up is not warned about — a new account has no workspace, so
+the server adopts the browser's anonymous one. The check is done in the
+browser against the dashboard and latest resume; no backend change.
 
-**Fix (proper):** a merge on sign-in that re-parents `applications` and `resumes`,
-re-creating job rows from stored company/title/url to sidestep the
+Also fixed alongside it: the soft "sign in to keep this" prompt after a resume
+upload was wired to a stale `handleUpload` closure (missing state deps), so it
+never actually opened; and the auth dialog's focus effect reset the typed
+password whenever the parent re-rendered.
+
+**Still open (the proper fix):** a merge on sign-in that re-parents `applications`
+and `resumes`, re-creating job rows from stored company/title/url to sidestep the
 `UNIQUE(session_id, source, external_id)` constraint.
-
-**Risk of not doing it:** low in a demo (needs a second device), but it is a real
-correctness gap.
 
 ### 1.4 No error tracking
 
