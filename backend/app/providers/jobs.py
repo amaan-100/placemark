@@ -6,7 +6,7 @@ import httpx
 
 from ..config import settings
 from ..errors import AppError
-from ..tools import SKILL_VOCABULARY, extract_skills, html_to_text, local_jobs
+from ..tools import SKILL_ALIASES, SKILL_VOCABULARY, extract_skills, html_to_text, local_jobs
 
 logger = logging.getLogger(__name__)
 
@@ -140,8 +140,9 @@ def _query_terms(query: str) -> list[str]:
 
 def _primary_tag(terms: list[str]) -> str | None:
     for term in terms:
-        if term in SKILL_VOCABULARY:
-            return term
+        canonical = SKILL_ALIASES.get(term, term)
+        if canonical in SKILL_VOCABULARY:
+            return canonical
     for term in terms:
         if len(term) >= 4:
             return term

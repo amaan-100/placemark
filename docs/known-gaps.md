@@ -21,7 +21,7 @@ Shipped and verified on `main`:
 - Mock interviews with a weighted rubric and weak-area tracking
 - Accounts with cross-device sessions (Neon Managed Better Auth)
 - Workspace and account deletion, 30-day anonymous retention
-- **103 backend tests**, live on Render + Vercel + Neon
+- **117 backend tests**, run in CI on every push, live on Render + Vercel + Neon
 - A drawn brand mark — one SVG geometry behind the tab icon, both headers, the
   touch icon and the social preview card
 - Keyboard focus that is always visible: every tab stop shows a vermilion ring
@@ -34,20 +34,20 @@ This document covers what is *not* in the list above.
 
 ## 1. Correctness and risk
 
-### 1.1 CI runs no tests
+### 1.1 CI runs the tests
 
-**What:** `.github/workflows/deploy.yml` creates GitHub deployment records and
-optionally triggers deploy hooks. It does not run `pytest` or `npm run build`.
+**What:** `.github/workflows/deploy.yml` runs the backend test suite and the
+frontend typecheck + build on every push and pull request. The `deploy` job
+`needs: test` and only runs on `main`, so a commit that breaks the tests or
+does not compile no longer reaches production.
 
-**Why it matters:** a commit that breaks tests or fails to compile currently
-reaches production unchallenged. The 103-test suite only protects us if something
-runs it.
+**Fix:** done. CI installs `backend/requirements-dev.txt`, runs `pytest -q`,
+installs the frontend with `npm ci` (with `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1` so
+it does not pull browsers), and runs `npm run build`, which includes
+`tsc --noEmit`.
 
-**Fix:** add a `test` job that installs dependencies, runs `pytest -q` and
-`npm run build`, and gates the deploy job on it.
-
-**Risk of not doing it:** highest on this list. It is the one gap that can turn a
-small mistake into a broken demo.
+**What is still missing:** the frontend has no unit tests of its own. The build
+checks types and bundling, not behaviour.
 
 ### 1.2 Rate limiting is in-process only
 
@@ -108,41 +108,38 @@ procedure.
 
 ### 2.1 Skill extraction recall
 
-The extractor is precision-first and deliberately conservative. Recall is
-moderate. Current vocabulary is **84 terms**, matched with word boundaries, so it
-never invents a skill — but it also misses things a real resume contains.
+The extractor is still precision-first, but its vocabulary is larger and common
+spellings now meet on one word.
 
-**1. Alias normalisation** *(biggest win for the least code)*
+**Done:**
 
-| Seen in resumes | Should match |
-| --- | --- |
-| `nodejs`, `node js` | `node.js` |
-| `k8s` | `kubernetes` |
-| `js` | `javascript` |
-| `ml` | `machine learning` |
-| `reactjs` | `react` |
-| `postgres` | `postgresql` |
-| `golang` | `go` |
+1. **Alias normalisation.** `nodejs`/`node js` → `node.js`, `k8s` →
+   `kubernetes`, `js` → `javascript`, `ml` → `machine learning`, `reactjs` →
+   `react`, `postgres` → `postgresql`, `golang` → `go`, `sklearn` →
+   `scikit-learn`, `powerbi` → `power bi`, `csharp` → `c#`, `cpp` → `c++`,
+   `dotnet` → `.net`, `rest api(s)` → `rest`, and more — 35 aliases in
+   `SKILL_ALIASES`. The same map is used by the LLM grounding check, the
+   tailored-resume job-skill match and the job-search tag lookup.
+2. **Vocabulary expanded from 84 to 116 terms.** Go, Rust, Ruby, PHP, Kotlin,
+   Swift, Scala, R, MATLAB, .NET, Spring Boot, Express, Flutter, React Native,
+   Spark, Kafka, Hadoop, scikit-learn, NLP, deep learning, microservices, OOP,
+   DSA, system design, DevOps, pytest, Jest, Selenium, Postman, Nginx, Firebase.
+3. **Generic English words need a skill context.** `rest`, `sales`, `editing`,
+   `security`, `communication`, `leadership` — and the new English-word skills
+   like `go`, `rust`, `swift`, `spark`, `express`, `ruby` — only count on a
+   skills-labelled line, inside a Skills section, or as a standalone
+   comma-separated item. "the rest of my projects" no longer adds `rest`.
+4. **Single-letter languages need a list context.** `C` and `R` are recognised as
+   a list item or skills-line item only; `C++` and `C#` do not also report `C`.
+5. **Near-duplicates collapse.** "Information Security" yields one skill, not both
+   `information security` and `security`.
+6. **Tests.** 14 new cases in `tests/test_skills.py` cover each change, including
+   the `js`-inside-`next.js` trap and the original `java`/`JavaScript` and
+   `go`/`Google` cases.
 
-**2. Vocabulary expansion.** Roughly 30 common terms are absent: Go, Rust, Ruby,
-PHP, .NET, Spring Boot, Express, R, MATLAB, Spark, Kafka, Hadoop, scikit-learn,
-NLP, Selenium, Jest, Postman, microservices, OOP, DSA, system design, and others.
-A Go/Rust/infrastructure resume currently comes back thinner than it should.
-
-**3. Guard generic English words.** The vocabulary includes `rest`, `sales`,
-`editing`, `security`, `communication`, and `leadership`. Word boundaries do not
-help when the skill *is* an ordinary word — "the **rest** of my projects" can add
-`rest` as a skill. Fix by requiring a skills-line context or a comma-list.
-
-**4. Single-letter languages.** `C` and `R` are rejected by the 2-character
-minimum. Accept them only in list or skills-line context.
-
-**5. Collapse near-duplicates.** A resume containing "information security"
-yields both `information security` and `security`. Both strings are correct;
-showing both is noisy.
-
-**6. Tests.** `tests/test_skills.py` already covers the adversarial cases (the
-`java`/`JavaScript` and `go`/`Google` traps). Each change above needs its own case.
+**Still weak:** a skill outside the vocabulary (or its aliases) is invisible to
+the deterministic extractor; it has to come from the LLM pass and pass the
+grounding check. Recall is larger, not complete.
 
 ### 2.2 No `APPLIED` status
 
@@ -373,13 +370,16 @@ PS-06", which is the event name rather than the product name.
 
 If work resumes on this project, the sequence that adds the most value per hour:
 
-1. **CI tests** — protects everything else that follows
-2. **Skill aliases + vocabulary** — direct improvement to a core feature
-3. **Sign-in warning for the orphan case** — removes silent data loss
-4. **OG image and icons** — cheap, visible
-5. **APPLIED status** — completes the tracking story
-6. **Semantic grounding check** — the pattern guard is the weak link in the
+1. **Sign-in warning for the orphan case** — removes silent data loss
+2. **APPLIED status** — completes the tracking story
+3. **Export of approved drafts** — one download instead of ten copies
+4. **Semantic grounding check** — the pattern guard is the weak link in the
    tailored resume (see 2.4)
-7. **Error tracking** — observability before any further growth
+5. **Error tracking** — observability before any further growth
+6. **PDF extraction fixtures** — multi-column and table resumes (see 2.5)
+7. **Frontend tests** — the build checks types, not behaviour; CI is there to run them
+
+Done since this list was written: CI with tests, the brand mark and assets, the
+skill aliases and expanded vocabulary (see 1.1, 2.1, 3.1).
 
 Everything beyond that is genuine but lower urgency.

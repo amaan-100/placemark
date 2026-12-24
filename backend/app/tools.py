@@ -9,20 +9,37 @@ BASE = Path(__file__).resolve().parents[1]
 MAX_PDF_PAGES = 30
 
 SKILL_VOCABULARY = [
+    # Languages and runtimes
     "python",
     "java",
     "javascript",
     "typescript",
+    "go",
+    "rust",
+    "c",
     "c++",
     "c#",
+    "ruby",
+    "php",
+    "kotlin",
+    "swift",
+    "scala",
+    "r",
+    "matlab",
+    ".net",
+    # Web and app frameworks
     "react",
     "next.js",
     "vue",
     "angular",
+    "react native",
     "node.js",
+    "express",
     "flask",
     "django",
     "fastapi",
+    "spring boot",
+    "flutter",
     "sql",
     "mysql",
     "postgresql",
@@ -42,6 +59,7 @@ SKILL_VOCABULARY = [
     "gcp",
     "terraform",
     "ansible",
+    "devops",
     "siem",
     "splunk",
     "burp suite",
@@ -66,14 +84,30 @@ SKILL_VOCABULARY = [
     "ci/cd",
     "jenkins",
     "github actions",
+    "nginx",
+    "firebase",
+    "microservices",
+    "system design",
+    "oop",
+    "dsa",
     "pandas",
     "numpy",
+    "spark",
+    "kafka",
+    "hadoop",
+    "scikit-learn",
     "tensorflow",
     "pytorch",
     "machine learning",
+    "deep learning",
+    "nlp",
     "data analysis",
     "agile",
     "jira",
+    "pytest",
+    "jest",
+    "selenium",
+    "postman",
     "excel",
     "tableau",
     "power bi",
@@ -95,10 +129,122 @@ SKILL_VOCABULARY = [
     "leadership",
 ]
 
-_SKILL_PATTERNS = [
-    (skill, re.compile(rf"(?<![a-z0-9]){re.escape(skill)}(?![a-z0-9])"))
+# Spellings that mean the same skill. Each maps to its entry in
+# SKILL_VOCABULARY, so a resume that writes "NodeJS" and a posting that writes
+# "Node.js" still meet on the same word.
+SKILL_ALIASES: dict[str, str] = {
+    "amazon web services": "aws",
+    "apache hadoop": "hadoop",
+    "apache kafka": "kafka",
+    "apache spark": "spark",
+    "c sharp": "c#",
+    "csharp": "c#",
+    "cpp": "c++",
+    "data structures & algorithms": "dsa",
+    "data structures and algorithms": "dsa",
+    "dotnet": ".net",
+    "express.js": "express",
+    "expressjs": "express",
+    "golang": "go",
+    "google cloud": "gcp",
+    "google cloud platform": "gcp",
+    "js": "javascript",
+    "k8s": "kubernetes",
+    "ml": "machine learning",
+    "natural language processing": "nlp",
+    "nextjs": "next.js",
+    "node js": "node.js",
+    "nodejs": "node.js",
+    "object oriented programming": "oop",
+    "object-oriented programming": "oop",
+    "postgres": "postgresql",
+    "powerbi": "power bi",
+    "reactjs": "react",
+    "rest api": "rest",
+    "rest apis": "rest",
+    "scikit learn": "scikit-learn",
+    "sklearn": "scikit-learn",
+    "springboot": "spring boot",
+    "tailwind css": "tailwind",
+    "tailwindcss": "tailwind",
+    "vuejs": "vue",
+}
+
+# Ordinary English words that are also skill names. They only count when the
+# text presents them as a skill: on a skills-labelled line (or anywhere under a
+# Skills heading), or as a standalone item in a comma-separated list. Elsewhere
+# "the rest of my projects" or "go to market" would name a skill.
+AMBIGUOUS_SKILLS = frozenset(
+    {
+        "c",
+        "communication",
+        "editing",
+        "express",
+        "go",
+        "leadership",
+        "r",
+        "rest",
+        "ruby",
+        "rust",
+        "sales",
+        "security",
+        "spark",
+        "swift",
+    }
+)
+
+
+def _skill_pattern_text(term: str) -> str:
+    if term == ".net":
+        # .NET and ASP.NET; a plain "net" is an ordinary word.
+        return r"(?<![a-z0-9])(?:asp\.net|\.net)(?![a-z0-9])"
+    if term == "js":
+        # next.js and node.js are library names, not JavaScript.
+        return r"(?<![a-z0-9.])js(?![a-z0-9])"
+    if term == "c":
+        # C, but not C++ or C#.
+        return r"(?<![a-z0-9])c(?![a-z0-9+#])"
+    return rf"(?<![a-z0-9]){re.escape(term)}(?![a-z0-9])"
+
+
+def _skill_pattern(term: str) -> re.Pattern[str]:
+    return re.compile(_skill_pattern_text(term))
+
+
+# (canonical skill, pattern, only counted in a skill context)
+_SKILL_MATCHERS: list[tuple[str, re.Pattern[str], bool]] = [
+    (skill, _skill_pattern(skill), skill in AMBIGUOUS_SKILLS)
     for skill in SKILL_VOCABULARY
+] + [
+    (canonical, _skill_pattern(alias), False)
+    for alias, canonical in SKILL_ALIASES.items()
 ]
+
+_SKILL_PATTERN_BY_SKILL = {
+    skill: _skill_pattern(skill) for skill in SKILL_VOCABULARY
+}
+
+_SKILL_LINE = re.compile(
+    r"^(?P<label>[A-Za-z][A-Za-z /&+-]{0,30}?)\s*:\s*(?P<items>.+)$",
+)
+
+_SKILL_LINE_LABELS = frozenset(
+    {
+        "core skills",
+        "key skills",
+        "skills",
+        "skillset",
+        "stack",
+        "technical skills",
+        "technologies",
+        "tools",
+        "tools and technologies",
+    }
+)
+
+_SKILL_LABEL_WORDS = re.compile(
+    r"\b(?:skills?|technolog\w*|tools?|stack|languages?|frameworks?|librar\w*|competenc\w*)\b"
+)
 
 ASPIRATIONAL_MARKERS = (
     "interested in",
@@ -156,13 +302,87 @@ def non_aspirational_text(text: str) -> str:
     return "\n".join(kept)
 
 
+def _skill_label_items(line: str) -> str | None:
+    """The items of a "Skills: a, b" style line, when the label names skills."""
+    match = _SKILL_LINE.match(line.strip())
+    if not match:
+        return None
+    label = match.group("label").strip().lower()
+    if label in _SKILL_LINE_LABELS or _SKILL_LABEL_WORDS.search(label):
+        return match.group("items")
+    return None
+
+
+def _skill_context_text(text: str) -> str:
+    """The parts of a resume that present skills as skills.
+
+    A labelled line ("Skills: Go, C++"), or any line under a Skills heading.
+    Only the ambiguous skill words are restricted to this context.
+    """
+    context: list[str] = []
+    in_skills_section = False
+    for raw in text.splitlines():
+        stripped = raw.strip()
+        key = _canonical_section(stripped) if stripped else None
+        if key is not None:
+            in_skills_section = key == "skills"
+            continue
+        if in_skills_section:
+            context.append(stripped)
+            continue
+        items = _skill_label_items(raw)
+        if items is not None:
+            context.append(items)
+    return "\n".join(context).lower()
+
+
+def _comma_list_items(text: str) -> set[str]:
+    """Every comma-separated item on its own, lowercased.
+
+    An unlabelled line such as "Python, Go, SQL" still lists Go as a skill.
+    """
+    items: set[str] = set()
+    for line in text.splitlines():
+        for chunk in line.split(","):
+            item = re.sub(r"\s*\([^)]*\)\s*$", "", chunk.strip()).strip().lower()
+            if item:
+                items.add(item)
+    return items
+
+
+def _collapse_related(found: list[str]) -> list[str]:
+    """Drop a skill when a longer found skill already names it.
+
+    "Information Security" yields both "information security" and "security";
+    the longer phrase is the one worth showing.
+    """
+    kept: list[str] = []
+    for skill in found:
+        pattern = _SKILL_PATTERN_BY_SKILL[skill]
+        if any(other != skill and pattern.search(other) for other in found):
+            continue
+        kept.append(skill)
+    return kept
+
+
 def extract_skills(text: str) -> list[str]:
-    low = non_aspirational_text(text).lower()
-    found: list[str] = []
-    for skill, pattern in _SKILL_PATTERNS:
-        if pattern.search(low):
-            found.append(skill)
-    return found
+    filtered = non_aspirational_text(text)
+    low = filtered.lower()
+    context = _skill_context_text(filtered)
+    comma_items = _comma_list_items(filtered)
+
+    matched: set[str] = set()
+    for canonical, pattern, needs_context in _SKILL_MATCHERS:
+        if canonical in matched:
+            continue
+        if needs_context:
+            if canonical in comma_items or pattern.search(context):
+                matched.add(canonical)
+        elif pattern.search(low):
+            matched.add(canonical)
+
+    found = [skill for skill in SKILL_VOCABULARY if skill in matched]
+    return _collapse_related(found)
 
 
 def extract_pdf(path: str) -> str:
@@ -323,10 +543,32 @@ def _term_matches(term: str, line_low: str) -> bool:
     return term in line_low
 
 
+def _skill_spellings(skill: str) -> list[str]:
+    """The ways a skill may be written: its own, its canonical term, its aliases.
+
+    Ambiguous spellings ("go", "rest") are left out on purpose: matching one
+    against a whole resume would pick up the ordinary English word.
+    """
+    term = skill.strip().lower()
+    canonical = SKILL_ALIASES.get(term, term)
+    spellings = [term]
+    if canonical != term and canonical not in AMBIGUOUS_SKILLS:
+        spellings.append(canonical)
+    for alias, target in SKILL_ALIASES.items():
+        if (
+            target == canonical
+            and alias not in spellings
+            and alias not in AMBIGUOUS_SKILLS
+        ):
+            spellings.append(alias)
+    return spellings
+
+
 def _has_skill(text_low: str, skill: str) -> bool:
-    """Does the text already name this skill?"""
-    return bool(
-        re.search(rf"(?<![a-z0-9]){re.escape(skill.lower())}(?![a-z0-9])", text_low)
+    """Does the text already name this skill, in any of its spellings?"""
+    return any(
+        _skill_pattern(spelling).search(text_low)
+        for spelling in _skill_spellings(skill)
     )
 
 
@@ -355,14 +597,12 @@ def _matching_job_skills(job: dict, resume_text: str) -> list[str]:
 
 
 def _source_spelling(label: str, text: str) -> str | None:
-    """Find the label in the text and return it as the text spells it."""
-    pattern = re.compile(
-        rf"(?<![a-z0-9]){re.escape(label)}(?![a-z0-9])",
-        re.IGNORECASE,
-    )
-    match = pattern.search(text)
-    if match:
-        return match.group(0)
+    """Find the skill in the text and return it as the text spells it."""
+    for spelling in _skill_spellings(label):
+        pattern = re.compile(_skill_pattern_text(spelling), re.IGNORECASE)
+        match = pattern.search(text)
+        if match:
+            return match.group(0)
     if len(label) <= 3:
         return None
     # Fall back to a looser match for compound skills ("rest apis" -> "REST").
@@ -459,25 +699,6 @@ def _reorder_skills_line(line: str, terms: list[str]) -> str:
     scored.sort(key=lambda entry: (entry[0], entry[1]))
     ordered = [item for _, _, item in scored]
     return f"{head}: {', '.join(ordered)}" if head else ", ".join(ordered)
-
-
-_SKILL_LINE = re.compile(
-    r"^(?P<label>[A-Za-z][A-Za-z /&+-]{0,30}?)\s*:\s*(?P<items>.+)$",
-)
-
-_SKILL_LINE_LABELS = frozenset(
-    {
-        "core skills",
-        "key skills",
-        "skills",
-        "skillset",
-        "stack",
-        "technical skills",
-        "technologies",
-        "tools",
-        "tools and technologies",
-    }
-)
 
 
 def _is_skill_list_line(line: str) -> bool:

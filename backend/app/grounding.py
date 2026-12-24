@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import re
 
-from .tools import extract_skills
+from .tools import SKILL_ALIASES, extract_skills
 
 UNSUPPORTED_CLAIM_PATTERNS = (
     r"\b\d+(?:\.\d+)?\+?\s*(?:years?|yrs?|months?|%|percent)\b",
@@ -514,7 +514,7 @@ def traceable_resume(
     # A tailored resume may reorder and reword, but it may not quietly drop
     # the skills that make the candidate relevant to this role.
     job_skills = {
-        skill.lower()
+        SKILL_ALIASES.get(skill.lower(), skill.lower())
         for skill in ((job or {}).get("skills") or [])
         if isinstance(skill, str)
     }

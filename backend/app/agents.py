@@ -7,6 +7,7 @@ from .grounding import traceable_resume
 from .providers.llm import complete_json, complete_text, fallback_meta
 from .tools import (
     RUBRIC_WEIGHTS,
+    SKILL_ALIASES,
     deterministic_document,
     evaluate_answer,
     interview_question,
@@ -69,6 +70,7 @@ def _grounded_skills(
         if not isinstance(item, str):
             continue
         skill = " ".join(item.lower().split())
+        skill = SKILL_ALIASES.get(skill, skill)
         if not skill or len(skill) < 2 or len(skill) > 60 or skill in seen:
             continue
         pattern = re.compile(rf"(?<![a-z0-9]){re.escape(skill)}(?![a-z0-9])")
