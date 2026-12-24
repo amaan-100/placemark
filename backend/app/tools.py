@@ -385,6 +385,99 @@ def extract_skills(text: str) -> list[str]:
     return _collapse_related(found)
 
 
+def _page_lines(page) -> list[tuple[float, float, float, float, str]]:
+    """Group a page's words into lines with their bounding boxes."""
+    words = page.get_text("words")
+    if not words:
+        return []
+    buckets: dict[tuple[int, int], list] = {}
+    for word in words:
+        if len(word) < 8:
+            continue
+        key = (word[5], word[6])
+        buckets.setdefault(key, []).append(word)
+    lines: list[tuple[float, float, float, float, str]] = []
+    for key in sorted(buckets):
+        group = sorted(buckets[key], key=lambda word: word[7])
+        text = " ".join(str(word[4]) for word in group).strip()
+        if not text:
+            continue
+        x0 = min(word[0] for word in group)
+        y0 = min(word[1] for word in group)
+        x1 = max(word[2] for word in group)
+        y1 = max(word[3] for word in group)
+        lines.append((x0, y0, x1, y1, text))
+    return lines
+
+
+def _column_split(lines: list[tuple[float, float, float, float, str]]) -> float | None:
+    """The x of the gutter between two text columns, or None on a single-column page.
+
+    A two-column resume (a sidebar and a main column) is common. PyMuPDF's plain
+    text output reads such a page row by row, interleaving the columns; this
+    finds the gutter so the caller can read one column at a time instead.
+    """
+    if len(lines) < 6:
+        return None
+    left_edge = min(line[0] for line in lines)
+    right_edge = max(line[2] for line in lines)
+    if right_edge - left_edge < 120:
+        return None
+
+    split = (left_edge + right_edge) / 2
+    for _ in range(4):
+        left = [line for line in lines if line[2] <= split]
+        right = [line for line in lines if line[0] >= split]
+        if len(left) < 3 or len(right) < 3:
+            return None
+        max_left = max(line[2] for line in left)
+        min_right = min(line[0] for line in right)
+        if min_right - max_left < 8:
+            return None
+        next_split = (max_left + min_right) / 2
+        if abs(next_split - split) < 1:
+            break
+        split = next_split
+    return split
+
+
+def _column_text(
+    lines: list[tuple[float, float, float, float, str]], split: float
+) -> str:
+    """Read each column top to bottom, keeping full-width lines in place."""
+    out: list[str] = []
+    left_column: list[tuple[float, float, float, float, str]] = []
+    right_column: list[tuple[float, float, float, float, str]] = []
+
+    def flush() -> None:
+        for line in sorted(left_column, key=lambda item: (item[1], item[0])):
+            out.append(line[4])
+        for line in sorted(right_column, key=lambda item: (item[1], item[0])):
+            out.append(line[4])
+        left_column.clear()
+        right_column.clear()
+
+    for line in sorted(lines, key=lambda item: (item[1], item[0])):
+        x0, _y0, x1, _y1, text = line
+        if x1 <= split:
+            left_column.append(line)
+        elif x0 >= split:
+            right_column.append(line)
+        else:
+            flush()
+            out.append(text)
+    flush()
+    return "\n".join(out)
+
+
+def _extract_page_text(page) -> str:
+    lines = _page_lines(page)
+    split = _column_split(lines) if lines else None
+    if split is None:
+        return page.get_text()
+    return _column_text(lines, split)
+
+
 def extract_pdf(path: str) -> str:
     doc = fitz.open(path)
     try:
@@ -392,7 +485,7 @@ def extract_pdf(path: str) -> str:
             raise ValueError("Encrypted PDFs are not supported.")
         if doc.page_count > MAX_PDF_PAGES:
             raise ValueError(f"PDF has too many pages (max {MAX_PDF_PAGES}).")
-        return "\n".join(page.get_text() for page in doc).strip()
+        return "\n".join(_extract_page_text(page) for page in doc).strip()
     finally:
         doc.close()
 

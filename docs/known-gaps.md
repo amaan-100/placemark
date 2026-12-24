@@ -24,7 +24,7 @@ Shipped and verified on `main`:
 - Mock interviews with a weighted rubric and weak-area tracking
 - Accounts with cross-device sessions (Neon Managed Better Auth)
 - Workspace and account deletion, 30-day anonymous retention
-- **131 backend tests**, run in CI on every push, live on Render + Vercel + Neon
+- **134 backend tests**, run in CI on every push, live on Render + Vercel + Neon
 - Optional Sentry error tracking for unhandled server errors (`SENTRY_DSN`)
 - A drawn brand mark — one SVG geometry behind the tab icon, both headers, the
   touch icon and the social preview card
@@ -217,14 +217,19 @@ line by line, not that it is proven true.
 
 ### 2.5 PDF extraction robustness
 
-**What:** PyMuPDF extracts a flat text stream. Multi-column and table-based
-resumes — common in campus placement — can interleave text unpredictably.
+**What:** a two-column resume (a sidebar and a main column) used to come out row
+by row, interleaving the columns. `extract_pdf` now finds the gutter between two
+text columns from PyMuPDF's word bounding boxes and reads each column top to
+bottom, with full-width lines (the candidate's name, contact details) kept in
+place. Single-column pages take the same code path as before.
 
-**Why it matters:** garbled input means garbled skills, and the failure is not
-visible to the user.
+**Tests:** `tests/test_pdf.py` builds three fixtures programmatically — a
+two-column resume, a single-column resume and a two-column table — and checks
+that columns are not interleaved, single-column order is unchanged, every table
+cell survives, and the skills extract cleanly.
 
-**Fix:** fixture tests with real multi-column and table PDFs, then
-column-aware extraction if the tests show it is needed.
+**What is still weak:** the column logic handles two columns, not three or more;
+a three-column page falls back to PyMuPDF's flat text order.
 
 ---
 
@@ -395,12 +400,12 @@ PS-06", which is the event name rather than the product name.
 
 If work resumes on this project, the sequence that adds the most value per hour:
 
-1. **PDF extraction fixtures** — multi-column and table resumes (see 2.5)
-2. **Frontend tests** — the build checks types, not behaviour; CI is there to run them
+1. **Frontend tests** — the build checks types, not behaviour; CI is there to run them
 
 Done since this list was written: CI with tests, the brand mark and assets, the
 skill aliases and expanded vocabulary, the sign-in workspace warning, the
-`APPLIED` status, the approved-draft export, the semantic resume audit, and
-optional Sentry error tracking (see 1.1, 1.3, 1.4, 2.1, 2.2, 2.3, 2.4, 3.1).
+`APPLIED` status, the approved-draft export, the semantic resume audit, optional
+Sentry error tracking, and column-aware PDF extraction
+(see 1.1, 1.3, 1.4, 2.1, 2.2, 2.3, 2.4, 2.5, 3.1).
 
 Everything beyond that is genuine but lower urgency.
