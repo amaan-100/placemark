@@ -565,3 +565,55 @@ def test_editing_an_applied_draft_resets_it_to_pending(client, headers, sample_p
     )
     assert approved_again.status_code == 200, approved_again.text
     assert approved_again.json()["status"] == "APPROVED"
+
+
+def test_export_requires_approval_and_bundles_both_documents(client, headers, sample_pdf):
+    drafted = _create_draft(client, headers, sample_pdf)
+    application_id = drafted["application_id"]
+
+    early = client.get(f"/api/applications/{application_id}/export", headers=headers)
+    assert early.status_code == 409
+    assert early.json()["error"]["code"] == "approval_required"
+
+    approved = client.post(f"/api/applications/{application_id}/approve", headers=headers)
+    assert approved.status_code == 200, approved.text
+
+    exported = client.get(f"/api/applications/{application_id}/export", headers=headers)
+    assert exported.status_code == 200, exported.text
+    assert exported.headers["content-type"].startswith("text/plain")
+    assert "attachment" in exported.headers["content-disposition"]
+    assert ".txt" in exported.headers["content-disposition"]
+    assert exported.headers["cache-control"] == "no-store"
+    body = exported.text
+    assert "COVER NOTE" in body
+    assert "RESUME DRAFT" in body
+    assert drafted["cover_note"].strip() in body
+    assert drafted["resume_draft"].strip() in body
+
+    # Still exports once the student marks it applied.
+    marked = client.post(f"/api/applications/{application_id}/applied", headers=headers)
+    assert marked.status_code == 200, marked.text
+    again = client.get(f"/api/applications/{application_id}/export", headers=headers)
+    assert again.status_code == 200, again.text
+    assert drafted["cover_note"].strip() in again.text
+
+    other_session = {"X-Session-Id": str(uuid.uuid4())}
+    isolated = client.get(
+        f"/api/applications/{application_id}/export", headers=other_session
+    )
+    assert isolated.status_code == 404
+
+
+def test_export_records_a_trace(client, headers, sample_pdf):
+    drafted = _create_draft(client, headers, sample_pdf)
+    application_id = drafted["application_id"]
+    approved = client.post(f"/api/applications/{application_id}/approve", headers=headers)
+    assert approved.status_code == 200, approved.text
+    exported = client.get(f"/api/applications/{application_id}/export", headers=headers)
+    assert exported.status_code == 200, exported.text
+
+    traces = client.get("/api/traces", headers=headers).json()
+    exports = [trace for trace in traces if trace["action"] == "export_drafts"]
+    assert len(exports) == 1
+    assert exports[0]["agent"] == "document"
+    assert exports[0]["output"]["application_id"] == application_id

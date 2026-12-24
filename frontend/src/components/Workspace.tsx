@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useDragControls, useReducedMotion } from 'framer-motion';
 import { ArrowLeft, Check, Clock3, GripVertical, Loader2, MessageSquareText, X } from 'lucide-react';
 import { ApiError, api, clearSessionId, getSessionId } from '../api/client';
-import { downloadDeadlineIcs } from '../api/client';
+import { downloadApplicationExport, downloadDeadlineIcs } from '../api/client';
 import { getCurrentUser } from '../lib/auth';
 import type {
   Application,
@@ -103,6 +103,7 @@ export function Workspace({ onExit }: { onExit: () => void }) {
   const [savingDraft, setSavingDraft] = useState(false);
   const [approving, setApproving] = useState(false);
   const [deletingApplicationId, setDeletingApplicationId] = useState<number | null>(null);
+  const [downloadingId, setDownloadingId] = useState<number | null>(null);
   const [interview, setInterview] = useState<InterviewStart | null>(null);
   const [currentQuestion, setCurrentQuestion] = useState<string | null>(null);
   const [answer, setAnswer] = useState('');
@@ -701,6 +702,26 @@ export function Workspace({ onExit }: { onExit: () => void }) {
     setConfirmApplied(application);
   }, []);
 
+  const handleDownloadDrafts = useCallback(
+    async (application: Application) => {
+      setDownloadingId(application.id);
+      try {
+        await downloadApplicationExport(application.id);
+        notify(
+          'success',
+          `Downloaded the cover note and resume draft for ${application.title}.`,
+        );
+        await refreshTraces();
+      } catch (error) {
+        handleLoadError(error);
+        notify('error', errorText(error));
+      } finally {
+        setDownloadingId(null);
+      }
+    },
+    [handleLoadError, notify, refreshTraces],
+  );
+
   const confirmMarkApplied = useCallback(async () => {
     if (!confirmApplied) {
       return;
@@ -1183,6 +1204,8 @@ export function Workspace({ onExit }: { onExit: () => void }) {
                   onDelete={handleDeleteApplication}
                   onAddToCalendar={handleAddToCalendar}
                   onMarkApplied={handleMarkApplied}
+                  onDownload={handleDownloadDrafts}
+                  downloadingId={downloadingId}
                   onBack={() => setStep(2)}
                   onNext={() => setStep(4)}
                 />

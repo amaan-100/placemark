@@ -28,6 +28,7 @@ const ACTION_LABELS: Record<string, string> = {
   question: 'Interview question ready',
   start: 'Interview started',
   export_ics: 'Calendar file generated',
+  export_drafts: 'Drafts exported',
 };
 
 export function traceLabel(trace: Trace): string {

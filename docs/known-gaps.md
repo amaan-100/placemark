@@ -16,12 +16,14 @@ Shipped and verified on `main`:
 - Live job search (Jobicy + RemoteOK) with ranking and mock fallback
 - Per-job cover note + role-targeted resume draft, grounded line by line
 - Server-enforced approval gate with a full audit trail
+- `APPLIED` status: the student records that they sent the approved documents
+- One-file download of the approved cover note and resume draft
 - Deadline tracking with ICS calendar export (3-day and 1-day alarms)
 - In-app deadline reminders with per-situation dismissal
 - Mock interviews with a weighted rubric and weak-area tracking
 - Accounts with cross-device sessions (Neon Managed Better Auth)
 - Workspace and account deletion, 30-day anonymous retention
-- **117 backend tests**, run in CI on every push, live on Render + Vercel + Neon
+- **122 backend tests**, run in CI on every push, live on Render + Vercel + Neon
 - A drawn brand mark — one SVG geometry behind the tab icon, both headers, the
   touch icon and the social preview card
 - Keyboard focus that is always visible: every tab stop shows a vermilion ring
@@ -163,13 +165,19 @@ status. The Approve step offers **Mark as applied** on an approved draft and an
 **Applied** stamp once recorded, and the dashboard counts applied roles
 separately from approved ones.
 
-### 2.3 No export of approved drafts
+### 2.3 Export of approved drafts
 
-**What:** documents can be copied to the clipboard one at a time.
+**What:** an approved (or applied) draft now downloads as one plain-text file
+holding both the cover note and the resume draft:
+`GET /api/applications/{id}/export` returns `text/plain` with a
+`Content-Disposition` filename such as
+`placemark-nebius-application-integration-developer.txt`. The Approve step
+offers **Download drafts** on the settled panel and a **Download** action on
+each settled row of the approval queue; the export is recorded in the trace as
+`Drafts exported`. A draft that has not been approved is refused (409).
 
-**Why it matters:** applying to five roles means ten manual copies.
-
-**Fix:** a download that bundles the approved cover note and resume draft.
+Each document can still be copied to the clipboard one at a time, and nothing
+is submitted anywhere.
 
 ### 2.4 The resume draft is re-targeted, but the guard is pattern-based
 
@@ -381,15 +389,14 @@ PS-06", which is the event name rather than the product name.
 
 If work resumes on this project, the sequence that adds the most value per hour:
 
-1. **Export of approved drafts** — one download instead of ten copies
-2. **Semantic grounding check** — the pattern guard is the weak link in the
+1. **Semantic grounding check** — the pattern guard is the weak link in the
    tailored resume (see 2.4)
-3. **Error tracking** — observability before any further growth
-4. **PDF extraction fixtures** — multi-column and table resumes (see 2.5)
-5. **Frontend tests** — the build checks types, not behaviour; CI is there to run them
+2. **Error tracking** — observability before any further growth
+3. **PDF extraction fixtures** — multi-column and table resumes (see 2.5)
+4. **Frontend tests** — the build checks types, not behaviour; CI is there to run them
 
 Done since this list was written: CI with tests, the brand mark and assets, the
-skill aliases and expanded vocabulary, the sign-in workspace warning, and the
-`APPLIED` status (see 1.1, 1.3, 2.1, 2.2, 3.1).
+skill aliases and expanded vocabulary, the sign-in workspace warning, the
+`APPLIED` status, and the approved-draft export (see 1.1, 1.3, 2.1, 2.2, 2.3, 3.1).
 
 Everything beyond that is genuine but lower urgency.

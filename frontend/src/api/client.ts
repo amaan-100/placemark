@@ -263,6 +263,58 @@ export async function downloadDeadlineIcs(
   }
 }
 
+/**
+ * Download the approved cover note and resume draft as one text file.
+ *
+ * Kept separate from `request()` for the same reason as the calendar export:
+ * the body is `text/plain`, not JSON.
+ */
+export async function downloadApplicationExport(
+  applicationId: number,
+  fallbackName = "placemark-application.txt",
+): Promise<void> {
+  const headers = new Headers({ Accept: "text/plain" });
+  headers.set(SESSION_HEADER, getSessionId());
+  const token = await getAccessToken();
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+
+  const response = await fetch(`${API_BASE}/applications/${applicationId}/export`, {
+    headers,
+    credentials: "include",
+  });
+
+  if (!response.ok) {
+    let message = `Could not export the drafts (${response.status}).`;
+    try {
+      const body = (await response.json()) as ApiErrorBody;
+      message = body.error?.message ?? body.detail ?? message;
+    } catch {
+      // Non-JSON error body; keep the generic message.
+    }
+    throw new ApiError(message, response.status, "draft_export_failed");
+  }
+
+  const blob = await response.blob();
+  const disposition = response.headers.get("Content-Disposition") ?? "";
+  const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition);
+  const filename = match?.[1]?.trim() || fallbackName;
+
+  const url = URL.createObjectURL(blob);
+  try {
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.rel = "noopener";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 export const api = {
   getHealth: () => request<Health>("/health", {}, 1),
   deleteSession: () =>

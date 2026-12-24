@@ -7,6 +7,7 @@ import {
   Clock3,
   Copy,
   CalendarPlus,
+  Download,
   Loader2,
   PenLine,
   ShieldCheck,
@@ -52,6 +53,8 @@ export function StepApprove({
   onDelete,
   onAddToCalendar,
   onMarkApplied,
+  onDownload,
+  downloadingId,
   onBack,
   onNext,
 }: {
@@ -67,6 +70,8 @@ export function StepApprove({
   onDelete: (application: Application) => void;
   onAddToCalendar: (application: Application) => void;
   onMarkApplied: (application: Application) => void;
+  onDownload: (application: Application) => void;
+  downloadingId: number | null;
   onBack: () => void;
   onNext: () => void;
 }) {
@@ -298,9 +303,25 @@ export function StepApprove({
                 <ArrowLeft className="h-4 w-4" /> Back
               </Btn>
               {settled ? (
-                <Btn onClick={onNext} className="min-h-[52px] px-7">
-                  Practice for this role <ArrowRight className="h-5 w-5" />
-                </Btn>
+                <>
+                  <Btn
+                    variant="ghost"
+                    onClick={() => onDownload(application)}
+                    disabled={downloadingId === application.id}
+                    ariaLabel="Download the cover note and resume draft as one text file"
+                    className="min-h-[52px] px-5"
+                  >
+                    {downloadingId === application.id ? (
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Download className="h-4 w-4" aria-hidden="true" />
+                    )}
+                    Download drafts
+                  </Btn>
+                  <Btn onClick={onNext} className="min-h-[52px] px-7">
+                    Practice for this role <ArrowRight className="h-5 w-5" />
+                  </Btn>
+                </>
               ) : (
                 <Btn onClick={onReview} className="min-h-[52px] px-7">
                   Review for approval <ArrowRight className="h-5 w-5" />
@@ -355,6 +376,23 @@ export function StepApprove({
                       >
                         <CalendarPlus className="h-4 w-4" aria-hidden="true" />
                         <span className="hidden sm:inline">Calendar</span>
+                      </button>
+                    ) : null}
+                    {item.status === 'APPROVED' || item.status === 'APPLIED' ? (
+                      <button
+                        type="button"
+                        onClick={() => onDownload(item)}
+                        disabled={downloadingId === item.id}
+                        aria-label={`Download the cover note and resume draft for ${item.title}`}
+                        title="Download the cover note and resume draft as one text file"
+                        className="flex min-h-[44px] items-center gap-1.5 rounded-[3px] px-2 text-xs font-medium text-inksoft hover:text-ink disabled:opacity-40"
+                      >
+                        {downloadingId === item.id ? (
+                          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Download className="h-4 w-4" aria-hidden="true" />
+                        )}
+                        <span className="hidden sm:inline">Download</span>
                       </button>
                     ) : null}
                     <Btn

@@ -1,6 +1,6 @@
 import time
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Response
 from sqlalchemy import select
 
 from ..agents import orchestrator
@@ -17,6 +17,8 @@ from ..schemas import (
     DraftRequest,
     DraftResponse,
 )
+from ..services.calendar import slugify
+from ..services.export import build_application_export
 from ..services.resumes import latest_resume_or_error
 from ..services.traces import record_audit, record_run, text_digest
 from ..tools import html_to_text
@@ -288,6 +290,56 @@ def mark_application_applied(
             "Marked as applied. This records that you sent it yourself; "
             "Placemark never submits anything on your behalf."
         ),
+    )
+
+
+@router.get("/{app_id}/export")
+def export_application_documents(
+    app_id: int,
+    db: DbSession,
+    session_id: SessionId,
+) -> Response:
+    """Download the approved cover note and resume draft as one text file."""
+    application = db.get(Application, app_id)
+    if application is None or application.session_id != session_id:
+        raise AppError(404, "application_not_found", "Application not found.")
+
+    if application.status not in ("APPROVED", "APPLIED"):
+        raise AppError(
+            409,
+            "approval_required",
+            "Approve the draft before exporting it.",
+        )
+
+    started = time.perf_counter()
+    body = build_application_export(
+        title=application.title,
+        company=application.company,
+        cover_note=application.cover_note,
+        resume_draft=application.resume_draft,
+        deadline=application.deadline,
+    )
+    latency_ms = (time.perf_counter() - started) * 1000
+
+    record_run(
+        db,
+        session_id,
+        agent="document",
+        action="export_drafts",
+        output={"application_id": application.id, "status": application.status},
+        latency_ms=latency_ms,
+    )
+
+    filename = (
+        f"placemark-{slugify(application.company)}-{slugify(application.title)}.txt"
+    )
+    return Response(
+        content=body,
+        media_type="text/plain; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
+        },
     )
 
 
