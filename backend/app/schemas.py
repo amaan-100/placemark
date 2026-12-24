@@ -160,6 +160,12 @@ class ApproveResponse(BaseModel):
     message: str
 
 
+class AppliedResponse(BaseModel):
+    application_id: int
+    status: str
+    message: str
+
+
 class ApplicationDeleteResponse(BaseModel):
     deleted: int
 
@@ -231,6 +237,7 @@ class DashboardResponse(BaseModel):
     pending_approvals: int
     interviews: int
     approved: int
+    applied: int
 
 
 class SessionResponse(BaseModel):

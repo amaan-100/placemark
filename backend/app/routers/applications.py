@@ -12,6 +12,7 @@ from ..schemas import (
     ApplicationListResponse,
     ApplicationOut,
     ApplicationUpdateRequest,
+    AppliedResponse,
     ApproveResponse,
     DraftRequest,
     DraftResponse,
@@ -122,7 +123,7 @@ def update_application(
     if application is None or application.session_id != session_id:
         raise AppError(404, "application_not_found", "Application not found.")
 
-    if application.status not in ("PENDING_APPROVAL", "APPROVED"):
+    if application.status not in ("PENDING_APPROVAL", "APPROVED", "APPLIED"):
         raise AppError(
             409,
             "invalid_status_transition",
@@ -148,7 +149,7 @@ def update_application(
     for field, value in changed.items():
         setattr(application, field, value)
 
-    approval_reset = previous_status == "APPROVED" and any(
+    approval_reset = previous_status in ("APPROVED", "APPLIED") and any(
         field in changed for field in ("resume_draft", "cover_note")
     )
     if approval_reset:
@@ -233,6 +234,59 @@ def approve_application(
         status=application.status,
         message=(
             "Approved by student. External submission remains a deliberate next step."
+        ),
+    )
+
+
+@router.post("/{app_id}/applied", response_model=AppliedResponse)
+def mark_application_applied(
+    app_id: int,
+    db: DbSession,
+    session_id: SessionId,
+) -> AppliedResponse:
+    """Record that the student says they sent the approved draft themselves.
+
+    Placemark has no submission endpoint; this is the student's own record of
+    what they did outside the app, sitting on top of the approval gate.
+    """
+    application = db.get(Application, app_id)
+    if application is None or application.session_id != session_id:
+        raise AppError(404, "application_not_found", "Application not found.")
+
+    if application.status == "APPLIED":
+        return AppliedResponse(
+            application_id=application.id,
+            status=application.status,
+            message="Application was already marked as applied.",
+        )
+
+    if application.status != "APPROVED":
+        raise AppError(
+            409,
+            "invalid_status_transition",
+            "Approve the draft before marking it as applied.",
+        )
+
+    previous_status = application.status
+    application.status = "APPLIED"
+    application.updated_at = utcnow()
+    db.commit()
+    db.refresh(application)
+
+    record_audit(
+        db,
+        session_id,
+        action="application_marked_applied",
+        application_id=application.id,
+        details={"from": previous_status, "to": application.status},
+    )
+
+    return AppliedResponse(
+        application_id=application.id,
+        status=application.status,
+        message=(
+            "Marked as applied. This records that you sent it yourself; "
+            "Placemark never submits anything on your behalf."
         ),
     )
 

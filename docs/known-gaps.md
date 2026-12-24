@@ -148,16 +148,20 @@ spellings now meet on one word.
 the deterministic extractor; it has to come from the LLM pass and pass the
 grounding check. Recall is larger, not complete.
 
-### 2.2 No `APPLIED` status
+### 2.2 `APPLIED` status
 
-**What:** approval records a decision, and the status machine ends at `APPROVED`.
-Nothing tracks "I actually sent this one."
+**What:** the status machine now runs `PENDING_APPROVAL → APPROVED → APPLIED`.
+`APPLIED` is the student's own record that they sent the approved documents:
+`POST /api/applications/{id}/applied` moves an approved application, writes an
+`application_marked_applied` audit event, and refuses anything not yet approved.
+The call is idempotent, and there is still no submission endpoint — the student
+marks it themselves.
 
-**Why it matters:** the brief asks the app to track applications. Today it tracks
-*drafts and decisions*, which is honest but incomplete.
-
-**Fix:** add `APPROVED → APPLIED` as an explicit student action, with an audit
-entry. No submission endpoint — the student marks it themselves.
+Editing the cover note or resume draft on an `APPLIED` application resets it to
+`PENDING_APPROVAL`, the same rule as `APPROVED`; a deadline-only edit keeps the
+status. The Approve step offers **Mark as applied** on an approved draft and an
+**Applied** stamp once recorded, and the dashboard counts applied roles
+separately from approved ones.
 
 ### 2.3 No export of approved drafts
 
@@ -377,16 +381,15 @@ PS-06", which is the event name rather than the product name.
 
 If work resumes on this project, the sequence that adds the most value per hour:
 
-1. **Sign-in warning for the orphan case** — removes silent data loss
-2. **APPLIED status** — completes the tracking story
-3. **Export of approved drafts** — one download instead of ten copies
-4. **Semantic grounding check** — the pattern guard is the weak link in the
+1. **Export of approved drafts** — one download instead of ten copies
+2. **Semantic grounding check** — the pattern guard is the weak link in the
    tailored resume (see 2.4)
-5. **Error tracking** — observability before any further growth
-6. **PDF extraction fixtures** — multi-column and table resumes (see 2.5)
-7. **Frontend tests** — the build checks types, not behaviour; CI is there to run them
+3. **Error tracking** — observability before any further growth
+4. **PDF extraction fixtures** — multi-column and table resumes (see 2.5)
+5. **Frontend tests** — the build checks types, not behaviour; CI is there to run them
 
 Done since this list was written: CI with tests, the brand mark and assets, the
-skill aliases and expanded vocabulary (see 1.1, 2.1, 3.1).
+skill aliases and expanded vocabulary, the sign-in workspace warning, and the
+`APPLIED` status (see 1.1, 1.3, 2.1, 2.2, 3.1).
 
 Everything beyond that is genuine but lower urgency.

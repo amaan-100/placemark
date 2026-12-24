@@ -4,6 +4,7 @@ import type {
   ApplicationDeleteResponse,
   ApplicationList,
   ApplicationUpdate,
+  AppliedResponse,
   ApproveResponse,
   Dashboard,
   DraftResponse,
@@ -304,6 +305,12 @@ export const api = {
   approveApplication: (applicationId: number) =>
     request<ApproveResponse>(
       `/applications/${applicationId}/approve`,
+      { method: "POST" },
+      0,
+    ),
+  markApplicationApplied: (applicationId: number) =>
+    request<AppliedResponse>(
+      `/applications/${applicationId}/applied`,
       { method: "POST" },
       0,
     ),

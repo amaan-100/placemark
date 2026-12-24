@@ -94,6 +94,8 @@ export function ApprovalDialog({
   }
 
   const isApproved = application.status === 'APPROVED';
+  const isApplied = application.status === 'APPLIED';
+  const settled = isApproved || isApplied;
   const busy = saving || approving;
   const savedDeadline = application.deadline ?? '';
   const draftsDirty =
@@ -101,12 +103,14 @@ export function ApprovalDialog({
   const deadlineDirty = deadline !== savedDeadline;
   const dirty = draftsDirty || deadlineDirty;
 
-  const confirmLabel = isApproved
+  const confirmLabel = settled
     ? draftsDirty
       ? 'Save & re-approve'
       : deadlineDirty
         ? 'Save deadline'
-        : 'Approved'
+        : isApplied
+          ? 'Applied'
+          : 'Approved'
     : draftsDirty || deadlineDirty
       ? 'Save & approve'
       : 'Approve & record decision';
@@ -201,7 +205,13 @@ export function ApprovalDialog({
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-2">
-                {isApproved ? <Chip tone="moss">Approved</Chip> : <Chip tone="amber">Pending</Chip>}
+                {isApplied ? (
+                  <Chip tone="moss">Applied</Chip>
+                ) : isApproved ? (
+                  <Chip tone="moss">Approved</Chip>
+                ) : (
+                  <Chip tone="amber">Pending</Chip>
+                )}
                 <button
                   onClick={onClose}
                   aria-label="Close approval dialog"
@@ -228,11 +238,11 @@ export function ApprovalDialog({
                   : 'This draft was produced with AI assistance. Every claim in it is grounded in your resume — check the extracted facts in Step 01 before you approve.'}
               </p>
 
-              {isApproved ? (
+              {settled ? (
                 <p className="mt-4 rounded-[4px] border border-amber/40 bg-amberbg px-4 py-3 text-[13px] leading-relaxed text-amber">
-                  This draft is already approved. Changing the deadline keeps your approval.
-                  Editing the cover note or resume draft resets it to pending, and you will need to
-                  approve the edited text again.
+                  {isApplied
+                    ? 'This application is marked as applied. Changing the deadline keeps that. Editing the cover note or resume draft resets it to pending, and you will need to approve the edited text again.'
+                    : 'This draft is already approved. Changing the deadline keeps your approval. Editing the cover note or resume draft resets it to pending, and you will need to approve the edited text again.'}
                 </p>
               ) : null}
 

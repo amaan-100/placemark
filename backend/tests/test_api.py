@@ -1,5 +1,10 @@
 import uuid
 
+from sqlalchemy import select
+
+from app.db import SessionLocal
+from app.models import AuditEvent
+
 
 def _upload(client, headers, sample_pdf):
     response = client.post(
@@ -109,6 +114,7 @@ def test_happy_path_upload_search_draft_approve(client, headers, sample_pdf):
         "pending_approvals": 0,
         "interviews": 0,
         "approved": 1,
+        "applied": 0,
     }
 
     traces = client.get("/api/traces", headers=headers)
@@ -467,3 +473,95 @@ def test_deadline_only_patch_is_not_a_missing_field_error(client, headers, sampl
     assert edited.status_code == 200, edited.text
     assert "provide at least one" not in edited.text.lower()
     assert edited.json()["deadline"] == "2026-10-01"
+
+
+def test_applied_status_requires_approval_and_is_idempotent(client, headers, sample_pdf):
+    drafted = _create_draft(client, headers, sample_pdf)
+    application_id = drafted["application_id"]
+
+    early = client.post(f"/api/applications/{application_id}/applied", headers=headers)
+    assert early.status_code == 409
+    assert early.json()["error"]["code"] == "invalid_status_transition"
+
+    approved = client.post(
+        f"/api/applications/{application_id}/approve",
+        headers=headers,
+    )
+    assert approved.status_code == 200, approved.text
+
+    applied = client.post(f"/api/applications/{application_id}/applied", headers=headers)
+    assert applied.status_code == 200, applied.text
+    assert applied.json()["status"] == "APPLIED"
+    assert "never submits" in applied.json()["message"].lower()
+
+    repeated = client.post(f"/api/applications/{application_id}/applied", headers=headers)
+    assert repeated.status_code == 200
+    assert repeated.json()["status"] == "APPLIED"
+    assert "already" in repeated.json()["message"].lower()
+
+    listed = client.get("/api/applications", headers=headers).json()["applications"]
+    assert listed[0]["status"] == "APPLIED"
+
+    dashboard = client.get("/api/dashboard", headers=headers).json()
+    assert dashboard["applied"] == 1
+    assert dashboard["approved"] == 0
+    assert dashboard["pending_approvals"] == 0
+
+    other_session = {"X-Session-Id": str(uuid.uuid4())}
+    isolated = client.post(
+        f"/api/applications/{application_id}/applied",
+        headers=other_session,
+    )
+    assert isolated.status_code == 404
+
+
+def test_marking_applied_records_an_audit_event(client, headers, sample_pdf):
+    drafted = _create_draft(client, headers, sample_pdf)
+    application_id = drafted["application_id"]
+    client.post(f"/api/applications/{application_id}/approve", headers=headers)
+    marked = client.post(f"/api/applications/{application_id}/applied", headers=headers)
+    assert marked.status_code == 200, marked.text
+
+    with SessionLocal() as db:
+        events = list(
+            db.scalars(
+                select(AuditEvent).where(
+                    AuditEvent.application_id == application_id,
+                    AuditEvent.action == "application_marked_applied",
+                )
+            )
+        )
+        assert len(events) == 1
+        assert events[0].details == {"from": "APPROVED", "to": "APPLIED"}
+        assert events[0].actor == "student"
+
+
+def test_editing_an_applied_draft_resets_it_to_pending(client, headers, sample_pdf):
+    drafted = _create_draft(client, headers, sample_pdf)
+    application_id = drafted["application_id"]
+    client.post(f"/api/applications/{application_id}/approve", headers=headers)
+    client.post(f"/api/applications/{application_id}/applied", headers=headers)
+
+    deadline_only = client.patch(
+        f"/api/applications/{application_id}",
+        headers=headers,
+        json={"deadline": "2026-12-15"},
+    )
+    assert deadline_only.status_code == 200, deadline_only.text
+    assert deadline_only.json()["status"] == "APPLIED"
+    assert deadline_only.json()["deadline"] == "2026-12-15"
+
+    edited = client.patch(
+        f"/api/applications/{application_id}",
+        headers=headers,
+        json={"cover_note": "Changed after the application was sent."},
+    )
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["status"] == "PENDING_APPROVAL"
+    assert edited.json()["cover_note"] == "Changed after the application was sent."
+
+    approved_again = client.post(
+        f"/api/applications/{application_id}/approve", headers=headers
+    )
+    assert approved_again.status_code == 200, approved_again.text
+    assert approved_again.json()["status"] == "APPROVED"

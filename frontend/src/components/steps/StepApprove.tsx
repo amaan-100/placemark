@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  CheckCheck,
   Clock3,
   Copy,
   CalendarPlus,
@@ -19,7 +20,7 @@ import { StepHeader } from '../StepHeader';
 import { Btn, Chip, EmptyState, Mono, Skeleton } from '../ui';
 
 function statusTone(status: string): 'moss' | 'amber' | 'default' {
-  if (status === 'APPROVED') {
+  if (status === 'APPROVED' || status === 'APPLIED') {
     return 'moss';
   }
   if (status === 'PENDING_APPROVAL') {
@@ -50,6 +51,7 @@ export function StepApprove({
   onOpen,
   onDelete,
   onAddToCalendar,
+  onMarkApplied,
   onBack,
   onNext,
 }: {
@@ -64,6 +66,7 @@ export function StepApprove({
   onOpen: (application: Application) => void;
   onDelete: (application: Application) => void;
   onAddToCalendar: (application: Application) => void;
+  onMarkApplied: (application: Application) => void;
   onBack: () => void;
   onNext: () => void;
 }) {
@@ -114,6 +117,8 @@ export function StepApprove({
   );
 
   const approved = application?.status === 'APPROVED';
+  const applied = application?.status === 'APPLIED';
+  const settled = approved || applied;
 
   return (
     <section aria-labelledby="s3-title">
@@ -186,31 +191,51 @@ export function StepApprove({
           <div
             className={cn(
               'flex flex-wrap items-center justify-between gap-3 rounded-[6px] border-2 px-5 py-4',
-              approved ? 'border-moss bg-mossbg' : 'border-amber/60 bg-amberbg',
+              settled ? 'border-moss bg-mossbg' : 'border-amber/60 bg-amberbg',
             )}
             role="status"
           >
             <div className="flex items-center gap-3">
-              {approved ? (
+              {settled ? (
                 <ShieldCheck className="h-6 w-6 text-moss" aria-hidden="true" />
               ) : (
                 <Clock3 className="h-6 w-6 text-amber" aria-hidden="true" />
               )}
               <div>
                 <p className="font-semibold">
-                  {approved ? 'Approved — decision recorded' : 'Pending your approval'}
+                  {applied
+                    ? 'Applied — marked by you'
+                    : approved
+                      ? 'Approved — decision recorded'
+                      : 'Pending your approval'}
                 </p>
                 <p className="text-[13px] text-inksoft">
-                  {approved
-                    ? `Recorded ${formatDate(application.updated_at)}. This records your decision only — nothing was submitted to ${application.company}.`
-                    : 'This draft has not been sent anywhere. It will not move until you approve it.'}
+                  {applied
+                    ? `Marked applied ${formatDate(application.updated_at)}. You told Placemark you sent it to ${application.company}. Placemark never submits anything on your behalf.`
+                    : approved
+                      ? `Recorded ${formatDate(application.updated_at)}. This records your decision only — nothing was submitted to ${application.company}.`
+                      : 'This draft has not been sent anywhere. It will not move until you approve it.'}
                 </p>
               </div>
             </div>
-            {approved ? (
+            {applied ? (
               <span className="stamp px-3 py-1.5 font-mono text-xs font-semibold uppercase text-moss">
-                Approved · Not sent
+                Applied
               </span>
+            ) : approved ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => onMarkApplied(application)}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[3px] border border-moss/50 bg-card px-3 text-xs font-semibold text-moss transition-colors hover:border-moss"
+                >
+                  <CheckCheck className="h-4 w-4" aria-hidden="true" />
+                  Mark as applied
+                </button>
+                <span className="stamp px-3 py-1.5 font-mono text-xs font-semibold uppercase text-moss">
+                  Approved · Not sent
+                </span>
+              </div>
             ) : null}
           </div>
 
@@ -272,7 +297,7 @@ export function StepApprove({
               <Btn variant="ghost" onClick={onBack}>
                 <ArrowLeft className="h-4 w-4" /> Back
               </Btn>
-              {approved ? (
+              {settled ? (
                 <Btn onClick={onNext} className="min-h-[52px] px-7">
                   Practice for this role <ArrowRight className="h-5 w-5" />
                 </Btn>
@@ -337,7 +362,7 @@ export function StepApprove({
                       onClick={() => onOpen(item)}
                       className="min-h-[44px] px-3 text-xs"
                     >
-                      {item.status === 'APPROVED' ? 'Open' : 'Review'}
+                      {item.status === 'APPROVED' || item.status === 'APPLIED' ? 'Open' : 'Review'}
                     </Btn>
                     <button
                       onClick={() => onDelete(item)}

@@ -42,6 +42,7 @@ const EMPTY_DASHBOARD: Dashboard = {
   applications: 0,
   pending_approvals: 0,
   approved: 0,
+  applied: 0,
   interviews: 0,
 };
 
@@ -122,6 +123,8 @@ export function Workspace({ onExit }: { onExit: () => void }) {
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [traceOpen, setTraceOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<Application | null>(null);
+  const [confirmApplied, setConfirmApplied] = useState<Application | null>(null);
+  const [markingApplied, setMarkingApplied] = useState(false);
   const [confirmExit, setConfirmExit] = useState(false);
   const [confirmSessionDelete, setConfirmSessionDelete] = useState(false);
   const [reminders, setReminders] = useState<ReminderList | null>(null);
@@ -470,7 +473,8 @@ export function Workspace({ onExit }: { onExit: () => void }) {
       if (!approvalTarget) {
         return null;
       }
-      const wasApproved = approvalTarget.status === 'APPROVED';
+      const wasApproved =
+        approvalTarget.status === 'APPROVED' || approvalTarget.status === 'APPLIED';
       setSavingDraft(true);
       try {
         const updated = await api.updateApplication(approvalTarget.id, draft);
@@ -513,12 +517,20 @@ export function Workspace({ onExit }: { onExit: () => void }) {
           draft.deadline !== undefined && draft.deadline !== (approvalTarget.deadline ?? null);
         let current = approvalTarget;
 
-        // A deadline-only edit on an approved application keeps the approval, so
-        // there is nothing to re-approve — save and stop.
-        if (approvalTarget.status === 'APPROVED' && !draftsChanged) {
+        // A deadline-only edit on an approved (or applied) application keeps the
+        // approval, so there is nothing to re-approve — save and stop.
+        if (
+          (approvalTarget.status === 'APPROVED' || approvalTarget.status === 'APPLIED') &&
+          !draftsChanged
+        ) {
           if (deadlineChanged) {
             current = await api.updateApplication(approvalTarget.id, draft);
-            notify('success', 'Deadline updated. Approval kept.');
+            notify(
+              'success',
+              approvalTarget.status === 'APPLIED'
+                ? 'Deadline updated. Applied status kept.'
+                : 'Deadline updated. Approval kept.',
+            );
             await Promise.all([
               refreshApplications(),
               refreshDashboard(),
@@ -685,6 +697,36 @@ export function Workspace({ onExit }: { onExit: () => void }) {
     [notify, refreshTraces],
   );
 
+  const handleMarkApplied = useCallback((application: Application) => {
+    setConfirmApplied(application);
+  }, []);
+
+  const confirmMarkApplied = useCallback(async () => {
+    if (!confirmApplied) {
+      return;
+    }
+    setMarkingApplied(true);
+    try {
+      const result = await api.markApplicationApplied(confirmApplied.id);
+      notify('success', result.message);
+      setConfirmApplied(null);
+      await Promise.all([refreshApplications(), refreshDashboard(), refreshTraces()]);
+    } catch (error) {
+      handleLoadError(error);
+      notify('error', errorText(error));
+      setConfirmApplied(null);
+    } finally {
+      setMarkingApplied(false);
+    }
+  }, [
+    confirmApplied,
+    handleLoadError,
+    notify,
+    refreshApplications,
+    refreshDashboard,
+    refreshTraces,
+  ]);
+
   const handleStartInterview = useCallback(async () => {
     const goal = selectedJob
       ? `${selectedJob.title} at ${selectedJob.company}`
@@ -807,7 +849,10 @@ export function Workspace({ onExit }: { onExit: () => void }) {
     if (n === 2 && selectedJob) {
       return 'done';
     }
-    if (n === 3 && selectedApplication?.status === 'APPROVED') {
+    if (
+      n === 3 &&
+      (selectedApplication?.status === 'APPROVED' || selectedApplication?.status === 'APPLIED')
+    ) {
       return 'done';
     }
     return 'todo';
@@ -1046,6 +1091,9 @@ export function Workspace({ onExit }: { onExit: () => void }) {
                 {dashboard.approved > 0 ? (
                   <Stat label="Approved" value={dashboard.approved} />
                 ) : null}
+                {dashboard.applied > 0 ? (
+                  <Stat label="Applied" value={dashboard.applied} />
+                ) : null}
                 {dashboard.interviews > 0 ? (
                   <Stat label="Interviews" value={dashboard.interviews} />
                 ) : null}
@@ -1134,13 +1182,17 @@ export function Workspace({ onExit }: { onExit: () => void }) {
                   onOpen={handleOpenApplication}
                   onDelete={handleDeleteApplication}
                   onAddToCalendar={handleAddToCalendar}
+                  onMarkApplied={handleMarkApplied}
                   onBack={() => setStep(2)}
                   onNext={() => setStep(4)}
                 />
               )}
               {step === 4 && (
                 <StepPractice
-                  approved={selectedApplication?.status === 'APPROVED'}
+                  approved={
+                    selectedApplication?.status === 'APPROVED' ||
+                    selectedApplication?.status === 'APPLIED'
+                  }
                   selectedJob={selectedJob}
                   interview={interview}
                   currentQuestion={currentQuestion}
@@ -1257,6 +1309,26 @@ export function Workspace({ onExit }: { onExit: () => void }) {
         onCancel={() => {
           if (!confirmBusy) {
             setPendingDelete(null);
+          }
+        }}
+      />
+
+      <ConfirmDialog
+        open={confirmApplied !== null}
+        title="Mark as applied?"
+        description={`This records that you sent the cover note and resume draft to ${
+          confirmApplied?.company ?? 'this employer'
+        } yourself. Placemark never submits anything on your behalf.`}
+        confirmLabel="Mark as applied"
+        cancelLabel="Not yet"
+        confirmTone="primary"
+        busy={markingApplied}
+        onConfirm={() => {
+          void confirmMarkApplied();
+        }}
+        onCancel={() => {
+          if (!markingApplied) {
+            setConfirmApplied(null);
           }
         }}
       />

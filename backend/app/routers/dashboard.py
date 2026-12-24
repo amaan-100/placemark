@@ -25,6 +25,12 @@ def dashboard(db: DbSession, session_id: SessionId) -> DashboardResponse:
             Application.status == "APPROVED",
         )
     )
+    applied = db.scalar(
+        select(func.count(Application.id)).where(
+            Application.session_id == session_id,
+            Application.status == "APPLIED",
+        )
+    )
     interviews = db.scalar(
         select(func.count(Interview.id)).where(Interview.session_id == session_id)
     )
@@ -32,5 +38,6 @@ def dashboard(db: DbSession, session_id: SessionId) -> DashboardResponse:
         applications=applications or 0,
         pending_approvals=pending or 0,
         approved=approved or 0,
+        applied=applied or 0,
         interviews=interviews or 0,
     )

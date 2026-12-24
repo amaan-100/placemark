@@ -35,7 +35,7 @@ export type JobSearchResponse = {
   jobs: Job[];
 };
 
-export type ApplicationStatus = 'PENDING_APPROVAL' | 'APPROVED' | string;
+export type ApplicationStatus = 'PENDING_APPROVAL' | 'APPROVED' | 'APPLIED' | string;
 
 export type Application = {
   id: number;
@@ -69,6 +69,12 @@ export type DraftResponse = {
 };
 
 export type ApproveResponse = {
+  application_id: number;
+  status: ApplicationStatus;
+  message: string;
+};
+
+export type AppliedResponse = {
   application_id: number;
   status: ApplicationStatus;
   message: string;
@@ -138,6 +144,7 @@ export type Dashboard = {
   applications: number;
   pending_approvals: number;
   approved: number;
+  applied: number;
   interviews: number;
 };
 

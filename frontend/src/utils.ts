@@ -102,5 +102,8 @@ export function statusLabel(status: string): string {
   if (status === 'APPROVED') {
     return 'Approved';
   }
+  if (status === 'APPLIED') {
+    return 'Applied';
+  }
   return status.toLowerCase().replaceAll('_', ' ');
 }
