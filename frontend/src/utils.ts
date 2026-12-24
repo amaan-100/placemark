@@ -43,7 +43,7 @@ export function summarizeTrace(
   const cached = output.cached === true;
   const count = typeof output.count === 'number' ? output.count : undefined;
   const skills = output.skills as string[] | undefined;
-  const used = output.llm as { used?: boolean } | undefined;
+  const llmUsed = (output.llm as { used?: boolean } | undefined)?.used;
 
   if (action === 'search') {
     const parts: string[] = [];
@@ -79,8 +79,8 @@ export function summarizeTrace(
     const deadline = String(output.deadline ?? '');
     return deadline ? `Exported deadline ${deadline} with 3-day and 1-day alarms` : 'Exported deadline';
   }
-  if (used !== undefined) {
-    return `${action} (${used ? 'AI-assisted' : 'template fallback'})`;
+  if (llmUsed !== undefined) {
+    return `${action} (${llmUsed ? 'AI-assisted' : 'template fallback'})`;
   }
   return summarizeOutput(output);
 }

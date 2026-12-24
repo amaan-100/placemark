@@ -24,7 +24,8 @@ Shipped and verified on `main`:
 - Mock interviews with a weighted rubric and weak-area tracking
 - Accounts with cross-device sessions (Neon Managed Better Auth)
 - Workspace and account deletion, 30-day anonymous retention
-- **134 backend tests**, run in CI on every push, live on Render + Vercel + Neon
+- **134 backend tests** and **17 frontend tests**, run in CI on every push,
+  live on Render + Vercel + Neon
 - Optional Sentry error tracking for unhandled server errors (`SENTRY_DSN`)
 - A drawn brand mark — one SVG geometry behind the tab icon, both headers, the
   touch icon and the social preview card
@@ -41,17 +42,22 @@ This document covers what is *not* in the list above.
 ### 1.1 CI runs the tests
 
 **What:** `.github/workflows/deploy.yml` runs the backend test suite and the
-frontend typecheck + build on every push and pull request. The `deploy` job
-`needs: test` and only runs on `main`, so a commit that breaks the tests or
-does not compile no longer reaches production.
+frontend typecheck, build and unit tests on every push and pull request. The
+`deploy` job `needs: test` and only runs on `main`, so a commit that breaks the
+tests or does not compile no longer reaches production.
 
-**Fix:** done. CI installs `backend/requirements-dev.txt`, runs `pytest -q`,
-installs the frontend with `npm ci` (with `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1` so
-it does not pull browsers), and runs `npm run build`, which includes
-`tsc --noEmit`.
+**Fix:** done. CI installs `backend/requirements-dev.txt`, runs
+`python -m pytest -q`, installs the frontend with `npm ci` (with
+`PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1` so it does not pull browsers), runs
+`npm run build` (which includes `tsc --noEmit`) and `npm test` (Vitest).
 
-**What is still missing:** the frontend has no unit tests of its own. The build
-checks types and bundling, not behaviour.
+**Frontend tests:** `frontend/src/**/*.test.ts` covers the pure modules —
+deadline maths (`lib/deadlines.ts`), trace summaries and status labels
+(`utils.ts`), agent labels and step metadata (`lib/agents.ts`, `lib/steps.ts`):
+17 tests, no DOM needed. Components and flows are still covered only by the
+manual walkthrough. (The first run of these tests caught a real bug: the trace
+summary checked the `llm` object instead of its `.used` flag, so the
+"template fallback" label never appeared.)
 
 ### 1.2 Rate limiting is in-process only
 
@@ -398,14 +404,13 @@ PS-06", which is the event name rather than the product name.
 
 ## Suggested order
 
-If work resumes on this project, the sequence that adds the most value per hour:
+Everything on the original list is done: CI with tests, the brand mark and
+assets, the skill aliases and expanded vocabulary, the sign-in workspace
+warning, the `APPLIED` status, the approved-draft export, the semantic resume
+audit, optional Sentry error tracking, column-aware PDF extraction, and
+frontend unit tests (see 1.1, 1.3, 1.4, 2.1, 2.2, 2.3, 2.4, 2.5, 3.1).
 
-1. **Frontend tests** — the build checks types, not behaviour; CI is there to run them
-
-Done since this list was written: CI with tests, the brand mark and assets, the
-skill aliases and expanded vocabulary, the sign-in workspace warning, the
-`APPLIED` status, the approved-draft export, the semantic resume audit, optional
-Sentry error tracking, and column-aware PDF extraction
-(see 1.1, 1.3, 1.4, 2.1, 2.2, 2.3, 2.4, 2.5, 3.1).
-
-Everything beyond that is genuine but lower urgency.
+What is left is lower urgency or needs an operator: connecting a Sentry account
+and setting `SENTRY_DSN`, the proper sign-in workspace merge (1.3), shared rate
+limiting for more than one instance (1.2), the restore rehearsal (1.5), and
+three-column PDF layouts (2.5).
