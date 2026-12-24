@@ -106,6 +106,10 @@ python -m pytest
 Tests use an isolated SQLite database, the mock jobs provider, and
 `LLM_PROVIDER=disabled`, so they do not need network access.
 
+GitHub Actions runs the same suite on every push and pull request, then
+typechecks and builds the frontend (`.github/workflows/deploy.yml`). The deploy
+job only runs on `main`, and only after the `test` job has passed.
+
 ## Run the frontend
 
 ```bash

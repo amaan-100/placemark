@@ -34,7 +34,7 @@ Students work in a browser with a text-based PDF resume. They search live job li
 - Generation uses a server-side AI integration; provider and model configuration stay out of consumer responses and UI.
 - Drafts are editable, and any edit — before or after approval — returns the draft to pending.
 - Grounding is enforced by a pattern guard, not by per-claim citations.
-- No Docker, CI, or seeded demo script is set up yet.
+- No Docker or seeded demo script is set up yet. CI runs the backend tests and the frontend build on every push and pull request.
 
 ## Brand Commitments
 
