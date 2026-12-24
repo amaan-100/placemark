@@ -32,6 +32,10 @@ class Settings(BaseSettings):
     debug: bool = False
     log_level: str = "INFO"
 
+    # Error tracking is optional: leave SENTRY_DSN empty and nothing is sent.
+    sentry_dsn: str = ""
+    sentry_traces_sample_rate: float = 0.0
+
     database_url: str = f"sqlite:///{(BASE_DIR / 'placement.db').as_posix()}"
     db_pool_size: int = 5
     db_max_overflow: int = 5

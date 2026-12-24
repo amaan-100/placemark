@@ -43,3 +43,6 @@ services:
         value: "120"
       - key: LLM_DOCUMENT_MAX_TOKENS
         value: "4000"
+      # Optional error tracking; set it in the Render dashboard to activate.
+      - key: SENTRY_DSN
+        sync: false

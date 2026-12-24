@@ -22,6 +22,7 @@ from .middleware import (
     RequestContextMiddleware,
     SessionMiddleware,
 )
+from .observability import init_error_tracking
 from .routers import (
     applications,
     auth,
@@ -59,6 +60,7 @@ async def _session_purge_loop() -> None:
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     configure_logging(settings.log_level)
+    init_error_tracking()
     run_migrations()
     try:
         count = _purge_sessions_once()

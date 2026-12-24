@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 
 from .config import settings
 from .logging_config import request_id_var
+from .observability import capture_exception
 
 logger = logging.getLogger(__name__)
 
@@ -93,6 +94,12 @@ async def validation_error_handler(
 
 async def unhandled_error_handler(request: Request, exc: Exception) -> JSONResponse:
     logger.exception("unhandled_error", exc_info=exc)
+    capture_exception(
+        exc,
+        request_id=_request_id(request),
+        method=request.method,
+        path=request.url.path,
+    )
     details = str(exc) if settings.debug else None
     return JSONResponse(
         status_code=500,

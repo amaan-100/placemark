@@ -24,7 +24,8 @@ Shipped and verified on `main`:
 - Mock interviews with a weighted rubric and weak-area tracking
 - Accounts with cross-device sessions (Neon Managed Better Auth)
 - Workspace and account deletion, 30-day anonymous retention
-- **128 backend tests**, run in CI on every push, live on Render + Vercel + Neon
+- **131 backend tests**, run in CI on every push, live on Render + Vercel + Neon
+- Optional Sentry error tracking for unhandled server errors (`SENTRY_DSN`)
 - A drawn brand mark — one SVG geometry behind the tab icon, both headers, the
   touch icon and the social preview card
 - Keyboard focus that is always visible: every tab stop shows a vermilion ring
@@ -91,15 +92,18 @@ password whenever the parent re-rendered.
 and `resumes`, re-creating job rows from stored company/title/url to sidestep the
 `UNIQUE(session_id, source, external_id)` constraint.
 
-### 1.4 No error tracking
+### 1.4 Error tracking
 
-**What:** runtime errors are logged to Render's log stream and nowhere else.
+**What:** the backend has optional Sentry error tracking. When `SENTRY_DSN` is
+set, `init_error_tracking()` (called at startup) starts the SDK, and the
+existing `unhandled_error_handler` reports each unhandled server error with the
+request id, method and path as tags (`app/observability.py`). PII is off and
+automatic framework integrations are disabled, so only what the handler
+reports is sent. Without a DSN the whole module is a no-op.
 
-**Why it matters:** a production failure is invisible unless a user reports it,
-and Render's free tier has limited log retention.
-
-**Fix:** Sentry (free tier) or an equivalent, wired into the FastAPI error
-handlers that already exist.
+**What remains:** a Sentry account and DSN still have to be created and set in
+the Render dashboard (the variable is declared in `render.yaml`). Until then
+runtime errors are only in the log stream, as before.
 
 ### 1.5 Neon backup and restore is untested
 
@@ -391,13 +395,12 @@ PS-06", which is the event name rather than the product name.
 
 If work resumes on this project, the sequence that adds the most value per hour:
 
-1. **Error tracking** — observability before any further growth
-2. **PDF extraction fixtures** — multi-column and table resumes (see 2.5)
-3. **Frontend tests** — the build checks types, not behaviour; CI is there to run them
+1. **PDF extraction fixtures** — multi-column and table resumes (see 2.5)
+2. **Frontend tests** — the build checks types, not behaviour; CI is there to run them
 
 Done since this list was written: CI with tests, the brand mark and assets, the
 skill aliases and expanded vocabulary, the sign-in workspace warning, the
-`APPLIED` status, the approved-draft export, and the semantic resume audit
-(see 1.1, 1.3, 2.1, 2.2, 2.3, 2.4, 3.1).
+`APPLIED` status, the approved-draft export, the semantic resume audit, and
+optional Sentry error tracking (see 1.1, 1.3, 1.4, 2.1, 2.2, 2.3, 2.4, 3.1).
 
 Everything beyond that is genuine but lower urgency.
