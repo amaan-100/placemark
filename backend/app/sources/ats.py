@@ -306,18 +306,19 @@ async def _fetch_board(
         return True, cached[1]
 
     data = None
-    for attempt in range(2):
+    for attempt in range(3):
         async with semaphore:
             try:
                 data = await _fetch_board_json(client, board.ats, board.token)
                 break
             except httpx.HTTPStatusError as exc:
-                if exc.response.status_code == 429 and attempt == 0:
-                    await asyncio.sleep(1.0)
+                status = exc.response.status_code
+                if (status == 429 or status >= 500) and attempt < 2:
+                    await asyncio.sleep(1.0 * (attempt + 1))
                     continue
                 logger.warning(
                     "job_board_failed",
-                    extra={"agent": "job", "ats": board.ats, "board": board.token, "status": exc.response.status_code},
+                    extra={"agent": "job", "ats": board.ats, "board": board.token, "status": status},
                 )
                 return False, []
             except Exception:  # noqa: BLE001 - one bad board must not fail the search
@@ -358,6 +359,16 @@ async def _fetch_amazon(
     return [job.as_dict() for job in normalize_amazon(board, data)]
 
 
+def _board_semaphores() -> dict[str, asyncio.Semaphore]:
+    """Bound concurrency per ATS host; slow/fragile hosts get fewer slots."""
+    limit = max(1, settings.jobs_board_concurrency)
+    return {
+        "greenhouse": asyncio.Semaphore(min(4, limit)),
+        "lever": asyncio.Semaphore(min(3, limit)),
+        "ashby": asyncio.Semaphore(min(4, limit)),
+    }
+
+
 async def warm_job_boards(registry: list[CompanyBoard] | None = None) -> int:
     """Fetch every registered board once so the first search is fast.
 
@@ -368,13 +379,13 @@ async def warm_job_boards(registry: list[CompanyBoard] | None = None) -> int:
     regular = [board for board in boards if board.ats != "amazon"]
     if not regular:
         return 0
-    semaphore = asyncio.Semaphore(max(1, settings.jobs_board_concurrency))
+    semaphores = _board_semaphores()
     headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
     async with httpx.AsyncClient(
         timeout=settings.jobs_board_timeout_seconds, follow_redirects=True, headers=headers
     ) as client:
         results = await asyncio.gather(
-            *(_fetch_board(client, board, semaphore) for board in regular),
+            *(_fetch_board(client, board, semaphores[board.ats]) for board in regular),
             return_exceptions=True,
         )
     return sum(1 for result in results if isinstance(result, tuple) and result[0])
@@ -387,7 +398,7 @@ async def fetch_ats(intent, registry: list[CompanyBoard] | None = None) -> Sourc
     if not boards or not settings.jobs_ats_enabled:
         return outcome
 
-    semaphore = asyncio.Semaphore(max(1, settings.jobs_board_concurrency))
+    semaphores = _board_semaphores()
     timeout = settings.jobs_board_timeout_seconds
     headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
 
@@ -398,7 +409,7 @@ async def fetch_ats(intent, registry: list[CompanyBoard] | None = None) -> Sourc
         async def run_regular(board: CompanyBoard) -> tuple[CompanyBoard, bool, list[dict]]:
             try:
                 ok, rows = await asyncio.wait_for(
-                    _fetch_board(client, board, semaphore), timeout=timeout + 2
+                    _fetch_board(client, board, semaphores[board.ats]), timeout=timeout * 2 + 6
                 )
             except Exception:  # noqa: BLE001
                 ok, rows = False, []
