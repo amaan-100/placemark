@@ -2,6 +2,7 @@ import re
 from typing import Any
 
 from .config import settings
+from .job_intent import rank_jobs
 from .grounding import clean_cover as _clean_cover
 from .grounding import (
     drop_numbered_lines,
@@ -19,7 +20,6 @@ from .tools import (
     merge_deterministic_summary,
     next_interview_question,
     non_aspirational_text,
-    rank_jobs,
     resume_facts,
     rubric_breakdown,
 )

@@ -1,8 +1,14 @@
 # Job sourcing plan
 
-> Status: proposal, not implemented. Written 29 Dec 2026. This is a product and
-> sourcing plan, not legal advice — get counsel before commercialising.
-> Terms and APIs change; re-read each source's terms before wiring it in.
+> Status (29 Dec 2026): **Phase 0 implemented** on branch `feat/job-sourcing` —
+> 34 verified employer boards (Greenhouse, Lever, Ashby, Amazon Jobs), Adzuna
+> and Jooble India connectors behind free keys, intent-aware filtering,
+> explainable ranking, dedupe, provenance fields and hidden-result counts.
+> Phases 1–2 (Google for Jobs index, paste-a-link capture, saved-search alerts,
+> Careerjet) remain. Implementation facts live in [sources.md](sources.md) and
+> [known-gaps.md](known-gaps.md) §2.6. This is a product and sourcing plan, not
+> legal advice — get counsel before commercialising. Terms and APIs change;
+> re-read each source's terms before wiring it in.
 
 ## The problem with the current Job Agent
 

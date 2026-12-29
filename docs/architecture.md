@@ -7,7 +7,7 @@ React/TypeScript SPA
     -> PlacementOrchestrator
       -> Resume | Job | Document | Interview | Application agents
         -> LLM provider (Ollama or OpenAI-compatible -> deterministic fallback)
-        -> jobs provider (Jobicy live API -> mock fallback -> DB cache)
+        -> job sources (employer boards Greenhouse/Lever/Ashby/Amazon; optional Adzuna/Jooble; remote feeds; mock fallback)
         -> PyMuPDF resume parser
     -> SQLAlchemy + Alembic (SQLite now, Postgres later)
     -> agent_runs and audit_events
@@ -25,7 +25,7 @@ React/TypeScript SPA
 
 - `sessions` — anonymous workspace identity.
 - `resumes` — extracted text and skill facts, scoped to a session.
-- `jobs` — normalized live/mock jobs with stable internal IDs and a search TTL.
+- `jobs` — normalized listings with source, description, posted date, level, salary and attribution, plus a per-search TTL.
 - `applications` — drafts with `PENDING_APPROVAL` -> `APPROVED` -> `APPLIED` state.
 - `interviews` — goal, current question/answer/score, `turn_count`, `max_turns`,
   and accumulated `weak_areas`.
@@ -36,13 +36,32 @@ React/TypeScript SPA
 
 ## Jobs
 
-Live jobs are fetched from Jobicy and normalized. HTML is stripped before skill
-extraction, and skills are deduplicated. The provider ranks matches against the
-query, expands common synonyms, and keeps the strongest results. If the provider
-fails or returns nothing, the Job Agent falls back to
-`backend/data/mock_jobs.json`. Results are persisted so a live job can be drafted
-by its internal database ID. Repeated searches are served from the database cache
-until the TTL expires.
+Step 02 fans out to several sources in parallel (see
+[`docs/sources.md`](sources.md) for the source register and terms):
+
+1. **Public employer job boards** — Greenhouse, Lever, Ashby and Amazon Jobs
+   for the companies in `backend/data/companies.json` (verified India-hiring
+   boards). The board cache is warmed at startup.
+2. **Licensed aggregators** — Adzuna India and Jooble India when their keys are
+   set; off otherwise.
+3. **Remote feeds** — Jobicy and RemoteOK as a supplementary pool.
+4. **Mock feed** — only when every live source is unavailable (and in tests).
+
+`backend/app/job_intent.py` turns the query and location into an intent and
+applies explainable gates: freshness (45 days), level (an internship query
+requires an intern role; senior/leadership roles are dropped for the student
+default, an explicit "senior" query flips this), location (India city, other
+India, remote worldwide; remote restricted to another region is hidden) and
+role relevance (title > skills > description, with alias expansions). Each
+candidate carries reasons and each hidden listing a reason count. Results are
+deduped (employer-direct copy wins), scored on role fit, canonical resume-skill
+overlap, level, location and freshness, and persisted so a job can be drafted by
+its internal ID. Repeated searches are served from the per-session cache until
+the TTL expires.
+
+Still planned: Google for Jobs index lookups (to surface LinkedIn/Naukri
+listings through their publisher links), a user-pasted job-link path and
+job-alert email ingestion — see [`job-sourcing-plan.md`](job-sourcing-plan.md).
 
 ## LLM providers
 

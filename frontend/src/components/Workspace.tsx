@@ -95,6 +95,9 @@ export function Workspace({ onExit }: { onExit: () => void }) {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [jobsSource, setJobsSource] = useState('');
   const [jobsCached, setJobsCached] = useState(false);
+  const [jobsHidden, setJobsHidden] = useState<Record<string, number>>({});
+  const [jobsScanned, setJobsScanned] = useState(0);
+  const [jobsFailed, setJobsFailed] = useState<string[]>([]);
   const [searching, setSearching] = useState(false);
   const [searched, setSearched] = useState(false);
   const [selectedJob, setSelectedJob] = useState<Job | null>(null);
@@ -421,6 +424,9 @@ export function Workspace({ onExit }: { onExit: () => void }) {
         });
         setApiOnline(true);
         setJobs([]);
+        setJobsHidden({});
+        setJobsScanned(0);
+        setJobsFailed([]);
         setSearched(false);
         setSelectedJob(null);
         notify('success', `Resume analyzed. ${uploaded.facts.skills.length} skills detected.`);
@@ -453,6 +459,9 @@ export function Workspace({ onExit }: { onExit: () => void }) {
       setResume(null);
       setLocation('');
       setJobs([]);
+      setJobsHidden({});
+      setJobsScanned(0);
+      setJobsFailed([]);
       setSearched(false);
       setSelectedJob(null);
       setApprovalTarget(null);
@@ -596,6 +605,9 @@ export function Workspace({ onExit }: { onExit: () => void }) {
       setJobs(result.jobs);
       setJobsSource(result.source);
       setJobsCached(result.cached);
+      setJobsHidden(result.hidden ?? {});
+      setJobsScanned(result.scanned ?? 0);
+      setJobsFailed(result.sources_failed ?? []);
       setApiOnline(true);
       if (result.jobs.length === 0) {
         notify('info', 'No listings matched that search. Try a broader query.');
@@ -1172,6 +1184,9 @@ export function Workspace({ onExit }: { onExit: () => void }) {
                   jobs={jobs}
                   source={jobsSource}
                   cached={jobsCached}
+                  hidden={jobsHidden}
+                  scanned={jobsScanned}
+                  failedSources={jobsFailed}
                   selected={selectedJob}
                   onPick={setSelectedJob}
                   onSearch={handleSearch}

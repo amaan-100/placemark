@@ -27,12 +27,23 @@ export type Job = {
   deadline: string | null;
   match_score: number;
   source: string;
+  snippet: string;
+  posted_at: string | null;
+  seniority: string;
+  employment_type: string;
+  salary: string;
+  attribution: string;
+  reasons: string[];
 };
 
 export type JobSearchResponse = {
   source: string;
   cached: boolean;
   jobs: Job[];
+  hidden: Record<string, number>;
+  scanned: number;
+  sources_checked: string[];
+  sources_failed: string[];
 };
 
 export type ApplicationStatus = 'PENDING_APPROVAL' | 'APPROVED' | 'APPLIED' | string;

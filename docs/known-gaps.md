@@ -13,7 +13,10 @@ This file was added in a dedicated commit. It exists to record intent.
 Shipped and verified on `main`:
 
 - Resume parsing with grounded, validated skill extraction
-- Live job search (Jobicy + RemoteOK) with ranking and mock fallback
+- Live job search across verified employer job boards (Greenhouse, Lever,
+  Ashby, Amazon Jobs), optional Adzuna/Jooble India, and remote feeds, with
+  student-aware filtering, explainable ranking, hidden-result counts and mock
+  fallback — see 2.6 and [sources.md](sources.md)
 - Per-job cover note + role-targeted resume draft, grounded line by line by a
   pattern guard and an LLM semantic audit
 - Server-enforced approval gate with a full audit trail
@@ -24,7 +27,7 @@ Shipped and verified on `main`:
 - Mock interviews with a weighted rubric and weak-area tracking
 - Accounts with cross-device sessions (Neon Managed Better Auth)
 - Workspace and account deletion, 30-day anonymous retention
-- **134 backend tests** and **17 frontend tests**, run in CI on every push,
+- **160 backend tests** and **19 frontend tests**, run in CI on every push,
   live on Render + Vercel + Neon
 - Optional Sentry error tracking for unhandled server errors (`SENTRY_DSN`)
 - A drawn brand mark — one SVG geometry behind the tab icon, both headers, the
@@ -52,9 +55,9 @@ tests or does not compile no longer reaches production.
 `npm run build` (which includes `tsc --noEmit`) and `npm test` (Vitest).
 
 **Frontend tests:** `frontend/src/**/*.test.ts` covers the pure modules —
-deadline maths (`lib/deadlines.ts`), trace summaries and status labels
-(`utils.ts`), agent labels and step metadata (`lib/agents.ts`, `lib/steps.ts`):
-17 tests, no DOM needed. Components and flows are still covered only by the
+deadline maths (`lib/deadlines.ts`), trace summaries, status and source labels,
+posting ages and hidden-count summaries (`utils.ts`), agent labels and step
+metadata (`lib/agents.ts`, `lib/steps.ts`): 19 tests, no DOM needed. Components and flows are still covered only by the
 manual walkthrough. (The first run of these tests caught a real bug: the trace
 summary checked the `llm` object instead of its `.used` flag, so the
 "template fallback" label never appeared.)
@@ -237,6 +240,46 @@ cell survives, and the skills extract cleanly.
 **What is still weak:** the column logic handles two columns, not three or more;
 a three-column page falls back to PyMuPDF's flat text order.
 
+### 2.6 Job finding: rebuilt around real, legal sources
+
+**What was wrong:** Step 02 read Jobicy's latest 50 remote roles, ignored
+`jobLevel`, `jobGeo`, `pubDate` and salary, and ranked by substring overlap.
+"Cybersecurity internship" returned a CISO, senior engineers and a product
+marketing director; nothing in India; nothing entry-level.
+
+**What is there now (branch `feat/job-sourcing`):**
+
+- 34 verified India-hiring employer boards via their public, documented APIs
+  (Greenhouse, Lever, Ashby, Amazon Jobs) in `backend/data/companies.json`,
+  with a startup board warmup and a 15-minute board cache.
+- Optional Adzuna India and Jooble India connectors behind free API keys
+  (`ADZUNA_APP_ID` / `ADZUNA_APP_KEY`, `JOOBLE_API_KEY`); attribution rules
+  are in [sources.md](sources.md).
+- A real intent + ranking pass (`backend/app/job_intent.py`): intern / entry /
+  senior intent, level detection, India-city and remote-region eligibility,
+  45-day freshness, role relevance with alias expansions, canonical resume-skill
+  overlap, reasons on every kept job, and filter counts for hidden jobs.
+- Dedupe by company + title + location with employer-direct copies winning.
+- Job cards show a role-centred snippet, level, salary, relative posted age,
+  source, attribution and a direct apply link.
+- No scraping of LinkedIn or Naukri; no login or anti-bot bypass anywhere.
+
+**What is explicitly not done yet (Phase 1–2 of
+[job-sourcing-plan.md](job-sourcing-plan.md)):**
+
+- **Google for Jobs index** via SerpAPI or JSearch (`gl=in`, city) — this is
+  the clean path to LinkedIn, Naukri, Indeed and Shine listings; needs a paid
+  key. Coverage would be "what Google indexes", not the boards' full inventory.
+- **User-pasted job link / bookmarklet** — fetches one public page the student
+  supplies, parses `JobPosting` JSON-LD, and drafts for it. Covers every board
+  including Internshala and Unstop without scraping them.
+- **Saved searches + "new since your last visit"** and job-alert email
+  ingestion; a scheduled refresh job instead of the in-process board cache.
+- **Careerjet India** (publisher key, click-through links).
+- **Registry growth** beyond the 34 verified boards (community additions).
+- **Operator step:** create free Adzuna and Jooble accounts and set the keys in
+  Render to switch those two sources on.
+
 ---
 
 ## 3. Polish
@@ -409,8 +452,11 @@ assets, the skill aliases and expanded vocabulary, the sign-in workspace
 warning, the `APPLIED` status, the approved-draft export, the semantic resume
 audit, optional Sentry error tracking, column-aware PDF extraction, and
 frontend unit tests (see 1.1, 1.3, 1.4, 2.1, 2.2, 2.3, 2.4, 2.5, 3.1).
+Job finding was then rebuilt around real sources (2.6); its remaining phases
+are listed in [job-sourcing-plan.md](job-sourcing-plan.md).
 
-What is left is lower urgency or needs an operator: connecting a Sentry account
-and setting `SENTRY_DSN`, the proper sign-in workspace merge (1.3), shared rate
-limiting for more than one instance (1.2), the restore rehearsal (1.5), and
-three-column PDF layouts (2.5).
+What is left is lower urgency or needs an operator: setting the free Adzuna
+and Jooble keys, a Google for Jobs API key and the paste-a-link source (2.6),
+connecting a Sentry account and setting `SENTRY_DSN`, the proper sign-in
+workspace merge (1.3), shared rate limiting for more than one instance (1.2),
+the restore rehearsal (1.5), and three-column PDF layouts (2.5).

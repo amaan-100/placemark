@@ -74,6 +74,22 @@ class Settings(BaseSettings):
     jobs_fetch_count: int = 50
     jobs_max_results: int = 12
 
+    # Job sourcing. Employer boards are public and keyless; Adzuna and Jooble
+    # are licensed APIs that stay off until their keys are set.
+    jobs_ats_enabled: bool = True
+    jobs_amazon_enabled: bool = True
+    jobs_remote_enabled: bool = True
+    jobs_board_concurrency: int = 8
+    jobs_board_timeout_seconds: float = 20.0
+    jobs_board_cache_seconds: int = 900
+    jobs_jobicy_url: str = "https://jobicy.com/api/jobs"
+    jobs_amazon_url: str = "https://www.amazon.jobs/en/search.json"
+    adzuna_app_id: str = ""
+    adzuna_app_key: str = ""
+    adzuna_country: str = "in"
+    jooble_api_key: str = ""
+    jooble_api_url: str = "https://in.jooble.org/api"
+
     rate_limit_requests: int = 120
     rate_limit_window_seconds: int = 60
     rate_limit_upload_requests: int = 12

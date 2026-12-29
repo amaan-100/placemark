@@ -85,14 +85,69 @@ export function summarizeTrace(
   return summarizeOutput(output);
 }
 
+const SOURCE_NAMES: Record<string, string> = {
+  live_api: 'Live jobs API',
+  mock_fallback: 'Mock fallback',
+  greenhouse: 'Greenhouse',
+  lever: 'Lever',
+  ashby: 'Ashby',
+  amazon: 'Amazon Jobs',
+  adzuna: 'Adzuna',
+  jooble: 'Jooble',
+  jobicy: 'Jobicy',
+  remoteok: 'RemoteOK',
+  none: 'Live search',
+};
+
 export function sourceLabel(source: string): string {
-  if (source === 'live_api') {
-    return 'Live jobs API';
+  if (!source) {
+    return '';
   }
-  if (source === 'mock_fallback') {
-    return 'Mock fallback';
+  return source
+    .split('+')
+    .map((part) => {
+      const key = part.trim();
+      return SOURCE_NAMES[key] ?? key.replaceAll('_', ' ');
+    })
+    .filter(Boolean)
+    .join(' + ');
+}
+
+export function postedAgo(value: string | null): string {
+  if (!value) {
+    return '';
   }
-  return source.replaceAll('_', ' ');
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return '';
+  }
+  const hours = Math.floor((Date.now() - date.getTime()) / 3_600_000);
+  if (hours < 1) {
+    return 'just now';
+  }
+  if (hours < 24) {
+    return `${hours}h ago`;
+  }
+  const days = Math.floor(hours / 24);
+  if (days < 30) {
+    return `${days}d ago`;
+  }
+  const months = Math.floor(days / 30);
+  return `${months}mo ago`;
+}
+
+const HIDDEN_LABELS: Record<string, string> = {
+  seniority: 'senior or leadership',
+  role: 'off-role',
+  location: 'outside your location',
+  stale: 'older than 45 days',
+};
+
+export function hiddenSummary(hidden: Record<string, number>): string {
+  return Object.entries(hidden ?? {})
+    .filter(([, count]) => count > 0)
+    .map(([key, count]) => `${count} ${HIDDEN_LABELS[key] ?? key}`)
+    .join(' · ');
 }
 
 export function statusLabel(status: string): string {

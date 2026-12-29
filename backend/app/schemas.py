@@ -76,12 +76,23 @@ class JobOut(BaseModel):
     deadline: str | None
     match_score: int
     source: str
+    snippet: str = ""
+    posted_at: datetime | None = None
+    seniority: str = ""
+    employment_type: str = ""
+    salary: str = ""
+    attribution: str = ""
+    reasons: list[str] = Field(default_factory=list)
 
 
 class JobSearchResponse(BaseModel):
     source: str
     cached: bool
     jobs: list[JobOut]
+    hidden: dict[str, int] = Field(default_factory=dict)
+    scanned: int = 0
+    sources_checked: list[str] = Field(default_factory=list)
+    sources_failed: list[str] = Field(default_factory=list)
 
 
 class DraftResponse(BaseModel):

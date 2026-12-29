@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { formatLatency, sourceLabel, statusLabel, summarizeTrace } from './utils';
+import {
+  formatLatency,
+  hiddenSummary,
+  postedAgo,
+  sourceLabel,
+  statusLabel,
+  summarizeTrace,
+} from './utils';
 
 describe('formatLatency', () => {
   it('rounds sensibly', () => {
@@ -21,10 +28,33 @@ describe('statusLabel', () => {
 });
 
 describe('sourceLabel', () => {
-  it('names the job sources', () => {
+  it('names the job sources, including combined summaries', () => {
     expect(sourceLabel('live_api')).toBe('Live jobs API');
     expect(sourceLabel('mock_fallback')).toBe('Mock fallback');
     expect(sourceLabel('other_source')).toBe('other source');
+    expect(sourceLabel('greenhouse+lever+adzuna')).toBe('Greenhouse + Lever + Adzuna');
+    expect(sourceLabel('amazon')).toBe('Amazon Jobs');
+    expect(sourceLabel('')).toBe('');
+  });
+});
+
+describe('postedAgo', () => {
+  it('formats relative posting age and tolerates missing dates', () => {
+    expect(postedAgo(null)).toBe('');
+    expect(postedAgo('not a date')).toBe('');
+    const twoDaysAgo = new Date(Date.now() - 2 * 24 * 3_600_000).toISOString();
+    expect(postedAgo(twoDaysAgo)).toBe('2d ago');
+    const fiveHoursAgo = new Date(Date.now() - 5 * 3_600_000).toISOString();
+    expect(postedAgo(fiveHoursAgo)).toBe('5h ago');
+  });
+});
+
+describe('hiddenSummary', () => {
+  it('describes what the ranking filtered out', () => {
+    expect(hiddenSummary({ seniority: 31, role: 4, stale: 0 })).toBe(
+      '31 senior or leadership · 4 off-role',
+    );
+    expect(hiddenSummary({})).toBe('');
   });
 });
 

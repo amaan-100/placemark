@@ -46,3 +46,10 @@ services:
       # Optional error tracking; set it in the Render dashboard to activate.
       - key: SENTRY_DSN
         sync: false
+      # Optional job aggregators (licensed APIs; stay off until set).
+      - key: ADZUNA_APP_ID
+        sync: false
+      - key: ADZUNA_APP_KEY
+        sync: false
+      - key: JOOBLE_API_KEY
+        sync: false

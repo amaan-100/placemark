@@ -80,6 +80,10 @@ class Job(Base):
     external_id: Mapped[str] = mapped_column(String(128), nullable=False)
     source: Mapped[str] = mapped_column(String(32), nullable=False)
     query: Mapped[str] = mapped_column(String(160), nullable=False)
+    # The location the student searched with (Job.location holds the job's own).
+    search_location: Mapped[str] = mapped_column(
+        String(120), nullable=False, default="", server_default=""
+    )
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     company: Mapped[str] = mapped_column(String(255), nullable=False)
     location: Mapped[str] = mapped_column(String(255), nullable=False, default="Remote")
@@ -88,6 +92,15 @@ class Job(Base):
     deadline: Mapped[str | None] = mapped_column(String(64), nullable=True)
     raw: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # Job sourcing fields: enough to judge and attribute a listing honestly.
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    seniority: Mapped[str] = mapped_column(String(32), nullable=False, default="", server_default="")
+    employment_type: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="", server_default=""
+    )
+    salary: Mapped[str] = mapped_column(String(64), nullable=False, default="", server_default="")
+    attribution: Mapped[str] = mapped_column(String(64), nullable=False, default="", server_default="")
 
     __table_args__ = (
         UniqueConstraint("session_id", "source", "external_id", name="uq_jobs_session_source_external"),

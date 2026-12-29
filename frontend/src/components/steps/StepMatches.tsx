@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { ArrowLeft, ArrowRight, Check, ExternalLink, Loader2, MapPin, Search } from 'lucide-react';
 import type { Job } from '../../api/types';
-import { sourceLabel } from '../../utils';
+import { hiddenSummary, postedAgo, sourceLabel } from '../../utils';
 import { deadlineState } from '../../lib/deadlines';
 import { cn } from '../../utils/cn';
 import { StepHeader } from '../StepHeader';
@@ -26,6 +26,9 @@ export function StepMatches({
   jobs,
   source,
   cached,
+  hidden,
+  scanned,
+  failedSources,
   selected,
   onPick,
   onSearch,
@@ -45,6 +48,9 @@ export function StepMatches({
   jobs: Job[];
   source: string;
   cached: boolean;
+  hidden: Record<string, number>;
+  scanned: number;
+  failedSources: string[];
   selected: Job | null;
   onPick: (job: Job) => void;
   onSearch: () => void;
@@ -59,6 +65,7 @@ export function StepMatches({
     () => [...jobs].sort((a, b) => b.match_score - a.match_score),
     [jobs],
   );
+  const hiddenText = hiddenSummary(hidden);
 
   if (!hasResume) {
     return (
@@ -88,7 +95,7 @@ export function StepMatches({
       <StepHeader
         n={2}
         title="Matches"
-        sub="Live listings, filtered against your query and ranked against your resume. Only relevant roles are shown."
+        sub="Live listings from employer career pages and job boards — filtered for early-career roles, checked against your location, and ranked against your resume."
       />
 
       <form
@@ -176,19 +183,30 @@ export function StepMatches({
         <div className="mt-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-[13px] text-inksoft">
-              {ranked.length} relevant role{ranked.length === 1 ? '' : 's'}, ranked by fit
+              {ranked.length} relevant role{ranked.length === 1 ? '' : 's'}
+              {scanned > 0 ? ` · ${scanned} listings checked` : ''}
             </p>
             <div className="flex flex-wrap items-center gap-2">
               {source ? <Chip>{sourceLabel(source)}</Chip> : null}
               {cached ? <Chip tone="amber">Cached result</Chip> : null}
               {fallback ? <Chip tone="amber">Deterministic scores</Chip> : null}
+              {failedSources.length > 0 ? (
+                <Chip tone="amber">
+                  {failedSources.length} source{failedSources.length === 1 ? '' : 's'} unavailable
+                </Chip>
+              ) : null}
             </div>
           </div>
+          {hiddenText ? (
+            <p className="mt-2 text-[12.5px] text-inksoft">Filtered out: {hiddenText}.</p>
+          ) : null}
 
           <ol className="mt-4 space-y-3">
             {ranked.map((job, index) => {
               const isSelected = selected?.id === job.id;
               const deadline = job.deadline ? deadlineState(job.deadline) : null;
+              const age = postedAgo(job.posted_at);
+              const levelTone = job.seniority === 'Internship' ? 'moss' : 'default';
               return (
                 <motion.li
                   key={job.id}
@@ -224,16 +242,34 @@ export function StepMatches({
                           <span>{job.company}</span>
                           {job.location ? <span aria-hidden="true">·</span> : null}
                           {job.location ? <span>{job.location}</span> : null}
+                          {job.salary ? <span aria-hidden="true">·</span> : null}
+                          {job.salary ? <span>{job.salary}</span> : null}
+                          {age ? <span aria-hidden="true">·</span> : null}
+                          {age ? <span>{age}</span> : null}
                           {deadline ? <span aria-hidden="true">·</span> : null}
                           {deadline ? <span>{deadline.label}</span> : null}
+                        </p>
+                        <p className="mt-2 flex flex-wrap items-center gap-2">
+                          {job.seniority ? <Chip tone={levelTone}>{job.seniority}</Chip> : null}
+                          {job.employment_type ? <Chip>{job.employment_type}</Chip> : null}
                         </p>
                       </div>
                       <div className="text-right">
                         <ScoreBar score={job.match_score} />
                       </div>
                     </div>
+                    {job.snippet ? (
+                      <p className="mt-3 text-sm leading-relaxed text-inksoft">
+                        {job.snippet}
+                      </p>
+                    ) : null}
+                    {job.reasons?.length ? (
+                      <p className="mt-2 text-[12px] font-medium text-moss">
+                        {job.reasons.join(' · ')}
+                      </p>
+                    ) : null}
                     {job.skills.length ? (
-                      <div className="mt-4 flex flex-wrap gap-2">
+                      <div className="mt-3 flex flex-wrap gap-2">
                         {job.skills.slice(0, 8).map((skill) => (
                           <Chip key={`${job.id}-${skill}`}>{skill}</Chip>
                         ))}
@@ -241,15 +277,18 @@ export function StepMatches({
                     ) : null}
                   </button>
                   {job.url ? (
-                    <div className="border-t border-line px-5 py-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-5 py-3">
                       <a
                         href={job.url}
                         target="_blank"
                         rel="noreferrer noopener"
                         className="inline-flex items-center gap-1.5 text-xs font-medium text-accentdark hover:underline"
                       >
-                        View original listing <ExternalLink className="h-3.5 w-3.5" />
+                        View original listing &amp; apply <ExternalLink className="h-3.5 w-3.5" />
                       </a>
+                      {job.attribution ? (
+                        <span className="text-[11px] text-inksoft">{job.attribution}</span>
+                      ) : null}
                     </div>
                   ) : null}
                 </motion.li>
@@ -261,7 +300,7 @@ export function StepMatches({
             <div className="mt-4">
               <EmptyState
                 title="No roles match that search."
-                body="Try a broader query or clear the location. The Job Agent only shows roles it can defend as relevant — an empty list is better than a misleading one."
+                body="Try a broader query or clear the location. Roles that are senior, off-role, outside your location, or older than 45 days are hidden — an empty list is better than a misleading one."
               />
             </div>
           ) : null}
@@ -302,7 +341,7 @@ export function StepMatches({
         <div className="mt-6">
           <EmptyState
             title="Ready to search."
-            body="Run a search to see live listings ranked against your resume. If the live feed is unavailable, a deterministic mock feed keeps the flow working."
+            body="Run a search to see live listings from employer career pages and job boards, ranked against your resume. If every live source is unavailable, a small mock feed keeps the flow working."
           />
         </div>
       ) : null}

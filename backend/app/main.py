@@ -36,6 +36,7 @@ from .routers import (
     traces,
 )
 from .services.sessions import purge_configured
+from .sources.ats import warm_job_boards
 
 logger = logging.getLogger("placement")
 
@@ -57,6 +58,14 @@ async def _session_purge_loop() -> None:
             logger.exception("sessions_purge_failed")
 
 
+async def _warm_job_boards_once() -> None:
+    try:
+        warmed = await warm_job_boards()
+        logger.info("job_boards_warmed", extra={"boards": warmed})
+    except Exception:
+        logger.exception("job_boards_warm_failed")
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     configure_logging(settings.log_level)
@@ -69,12 +78,20 @@ async def lifespan(_app: FastAPI):
         logger.exception("sessions_purge_failed")
     logger.info("startup", extra={"environment": settings.environment})
     purge_task = asyncio.create_task(_session_purge_loop())
+    warm_task = None
+    if settings.jobs_ats_enabled and settings.jobs_provider in ("auto", "multi"):
+        warm_task = asyncio.create_task(_warm_job_boards_once())
     try:
         yield
     finally:
         purge_task.cancel()
+        if warm_task is not None:
+            warm_task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await purge_task
+        if warm_task is not None:
+            with contextlib.suppress(asyncio.CancelledError):
+                await warm_task
         engine.dispose()
         logger.info("shutdown")
 
