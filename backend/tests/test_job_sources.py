@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 from app.job_intent import parse_intent, rank_with_report
 from app.sources import collect_jobs, load_registry
 from app.sources.aggregators import (
-    fetch_mock,
+    fetch_fixture,
     normalize_adzuna,
     normalize_jobicy,
     normalize_jooble,
@@ -230,15 +230,36 @@ def test_jobicy_and_remoteok_normalization():
     assert r.attribution == "RemoteOK"
 
 
-def test_mock_provider_ranks_interns_for_an_internship_query():
+def test_fixture_provider_ranks_interns_for_an_internship_query():
     import asyncio
 
-    collected = asyncio.run(collect_jobs(parse_intent("cybersecurity internship", "Mumbai"), "mock"))
-    assert collected.mock is True
+    collected = asyncio.run(collect_jobs(parse_intent("cybersecurity internship", "Mumbai"), "fixture"))
+    assert collected.checked == {"fixtures"}
     report = rank_with_report(collected.jobs, ["python", "linux"], "cybersecurity internship", "Mumbai")
     assert report.jobs
     assert "Intern" in report.jobs[0]["title"]
-    assert report.jobs[0]["source"] == "mock_fallback"
+    assert report.jobs[0]["source"] == "fixtures"
+
+
+def test_auto_provider_never_substitutes_fixtures(monkeypatch):
+    """With every source failing, `auto` returns nothing — no sample listings."""
+    import asyncio
+
+    from app.sources import SourceOutcome
+
+    async def no_ats(intent):
+        return SourceOutcome(failed={"greenhouse", "lever", "ashby"})
+
+    async def no_agg(intent, include_remote=True):
+        return SourceOutcome(failed={"jobicy", "remoteok"})
+
+    monkeypatch.setattr("app.sources.fetch_ats", no_ats)
+    monkeypatch.setattr("app.sources.fetch_aggregators", no_agg)
+    collected = asyncio.run(collect_jobs(parse_intent("python developer", ""), "auto"))
+    assert collected.jobs == []
+    assert collected.checked == set()
+    assert "fixtures" not in collected.checked
+    assert collected.failed
 
 
 def test_snippet_centres_on_the_matched_term():
@@ -260,4 +281,4 @@ def test_snippet_centres_on_the_matched_term():
 def test_board_cache_is_clearable():
     clear_board_cache()
     # Cache is an implementation detail; the public guard is that clearing is safe.
-    assert fetch_mock()
+    assert fetch_fixture()

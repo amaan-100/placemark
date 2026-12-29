@@ -15,8 +15,9 @@ Shipped and verified on `main`:
 - Resume parsing with grounded, validated skill extraction
 - Live job search across verified employer job boards (Greenhouse, Lever,
   Ashby, Amazon Jobs), optional Adzuna/Jooble India, and remote feeds, with
-  student-aware filtering, explainable ranking, hidden-result counts and mock
-  fallback — see 2.6 and [sources.md](sources.md)
+  student-aware filtering, explainable ranking, hidden-result counts and an
+  honest `503` when every source is down (no mock data in the product) — see
+  2.6 and [sources.md](sources.md)
 - Per-job cover note + role-targeted resume draft, grounded line by line by a
   pattern guard and an LLM semantic audit
 - Server-enforced approval gate with a full audit trail
@@ -272,6 +273,10 @@ marketing director; nothing in India; nothing entry-level.
   INR pay is parsed from the description; sort tabs offer Best fit, Newest,
   Pay (disclosed INR only) and Nearest. No fake "best company" score.
 - No scraping of LinkedIn or Naukri; no login or anti-bot bypass anywhere.
+- **No mock data:** the sample feed now lives only in `tests/fixtures/jobs.json`
+  for pytest/offline dev (`JOBS_PROVIDER=fixture`); if every live source is
+  unreachable the API returns `503 jobs_unavailable` (a partial outage with no
+  matches returns an empty list plus `sources_failed`).
 
 **What is explicitly not done yet (Phase 1–2 of
 [job-sourcing-plan.md](job-sourcing-plan.md)):**

@@ -87,7 +87,7 @@ export function summarizeTrace(
 
 const SOURCE_NAMES: Record<string, string> = {
   live_api: 'Live jobs API',
-  mock_fallback: 'Mock fallback',
+  fixtures: 'Test fixtures',
   greenhouse: 'Greenhouse',
   lever: 'Lever',
   ashby: 'Ashby',

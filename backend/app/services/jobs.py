@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..config import settings
+from ..errors import AppError
 from ..job_intent import (
     _location_fit,
     _sort_key,
@@ -169,8 +170,6 @@ def _out(job: dict) -> dict:
 def _source_summary(names: set[str]) -> str:
     if not names:
         return "none"
-    if names == {"mock_fallback"}:
-        return "mock_fallback"
     return "+".join(sorted(names))
 
 
@@ -335,6 +334,13 @@ async def search_jobs(
 
     intent = parse_intent(query, location)
     collected = await collect_jobs(intent, settings.jobs_provider)
+    if not collected.jobs and not collected.checked:
+        # Every live source was unreachable — say so instead of showing sample data.
+        raise AppError(
+            503,
+            "jobs_unavailable",
+            "No live job source responded. Check your connection or try again in a moment.",
+        )
     deduped = dedupe_jobs(collected.jobs)
     report = rank_with_report(deduped, skills, query, location or None)
     pool = report.jobs[: max(settings.jobs_candidate_pool, settings.jobs_max_results)]

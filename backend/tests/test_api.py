@@ -59,7 +59,7 @@ def test_happy_path_upload_search_draft_approve(client, headers, sample_pdf):
     )
     assert search.status_code == 200, search.text
     payload = search.json()
-    assert payload["source"] == "mock_fallback"
+    assert payload["source"] == "fixtures"
     assert payload["cached"] is False
     assert payload["jobs"]
     job = payload["jobs"][0]

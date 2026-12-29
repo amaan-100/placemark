@@ -853,7 +853,7 @@ SOURCE_PRIORITY = {
     "jooble": 1,
     "jobicy": 2,
     "remoteok": 2,
-    "mock_fallback": 3,
+    "fixtures": 3,
 }
 
 

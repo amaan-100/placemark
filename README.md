@@ -41,7 +41,7 @@ recorded in `audit_events`.
 | Agent | Responsibility |
 | --- | --- |
 | **Resume Agent** | Extracts text from the PDF, grounds skills against the document, and writes a short profile summary. |
-| **Job Agent** | Fans out to employer boards and aggregators, normalises and dedupes listings, applies intent-aware level/location/freshness gates, scores resume skill coverage, reranks the top candidates against the resume, and returns an explainable, sortable ranking (mock fallback only when every live source fails). |
+| **Job Agent** | Fans out to employer boards and aggregators, normalises and dedupes listings, applies intent-aware level/location/freshness gates, scores resume skill coverage, reranks the top candidates against the resume, and returns an explainable, sortable ranking. If every live source is unreachable the request fails with a clear `503 jobs_unavailable` — no sample listings are ever shown. |
 | **Document Agent** | Drafts the cover note and the role-targeted resume in one LLM call, then runs both through the grounding guards. |
 | **Interview Agent** | Asks a role-specific question, evaluates the answer with a weighted rubric, and follows up on weak areas. |
 | **Application Agent** | Enforces the approval gate and records the audit trail. It produces no text, so it appears in the approval queue and audit log rather than the trace drawer. |
@@ -102,7 +102,7 @@ flowchart TB
 
     subgraph external["External services"]
         LLM["LLM provider: Ollama or OpenAI-compatible gateway"]
-        JOBS["Employer job boards: Greenhouse, Lever, Ashby, Amazon Jobs · optional Adzuna/Jooble India · remote feeds · mock fallback"]
+        JOBS["Employer job boards: Greenhouse, Lever, Ashby, Amazon Jobs · optional Adzuna/Jooble India · remote feeds"]
         AUTH["Neon Managed Better Auth (optional accounts)"]
         SENTRY["Sentry (optional error tracking)"]
     end
@@ -209,10 +209,28 @@ Requesty's free tier is limited (200 requests/day, 20/minute, free models only).
 `LLM_MODEL` to a model the account can access. A local per-process cap (`LLM_DAILY_REQUEST_LIMIT`)
 applies as well.
 
+**Other OpenAI-compatible providers.** Nothing is tied to Requesty: point `LLM_BASE_URL` at any
+OpenAI-compatible endpoint and set the key and model. Set `LLM_JSON_MODE=true` when the provider
+supports `response_format` (the job rerank and document drafts ask for strict JSON).
+
+| Provider | Base URL | Notes (Dec 2026) |
+| --- | --- | --- |
+| Groq | `https://api.groq.com/openai/v1` | Fast, strict JSON mode; free tier is tight (10 req/min, 100 req/day per model for `openai/gpt-oss-120b` / `gpt-oss-20b`). Good fit for the rerank call. |
+| Google Gemini | `https://generativelanguage.googleapis.com/v1beta/openai/` | Free tier with larger limits; pick a current Flash model. Free-tier prompts may be used to improve Google products — check before sending resumes. |
+| Cerebras | `https://api.cerebras.ai/v1` | Very fast inference, free developer tier. |
+| OpenRouter | `https://openrouter.ai/api/v1` | One key across many models (paid and some free). |
+| Mistral | `https://api.mistral.ai/v1` | Free experiment tier, JSON mode. |
+| DeepSeek | `https://api.deepseek.com/v1` | Low-cost paid API, reliable JSON. |
+
+If the LLM is unavailable, slow, or returns unparseable output, every feature still works: job
+rerank falls back to the deterministic fit score (`Template fit`), and documents/interviews use
+their deterministic templates. Free tiers change often — check the provider's current limits and
+data-use terms before relying on one.
+
 ## Testing and CI
 
 ```bash
-# backend — isolated SQLite, mock jobs, LLM_PROVIDER=disabled, no network needed
+# backend - isolated SQLite, fixture jobs, LLM_PROVIDER=disabled, no network needed
 cd backend
 pip install -r requirements-dev.txt
 python -m pytest
@@ -240,7 +258,7 @@ Copy `backend/.env.example` to `backend/.env` and adjust. Key backend variables:
 | `DB_POOL_SIZE`, `DB_MAX_OVERFLOW` | `5`, `5` | Postgres connection pool |
 | `DB_POOL_RECYCLE_SECONDS`, `DB_CONNECT_TIMEOUT_SECONDS` | `300`, `10` | Postgres connection lifecycle |
 | `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Allowed frontend origins |
-| `JOBS_PROVIDER` | `auto` | `auto` (employer boards + aggregators + remote feeds, mock only as last resort), `live` (Jobicy only), `multi` or `mock` |
+| `JOBS_PROVIDER` | `auto` | `auto` (employer boards + aggregators + remote feeds), `live` (Jobicy only), `multi` (same pipeline as auto) or `fixture` (deterministic test fixtures for tests/offline dev) |
 | `JOBS_ATS_ENABLED`, `JOBS_AMAZON_ENABLED` | `true` | Public employer boards (Greenhouse, Lever, Ashby) and Amazon Jobs |
 | `JOBS_REMOTE_ENABLED` | `true` | Jobicy + RemoteOK supplementary remote feeds |
 | `JOBS_BOARD_CACHE_SECONDS`, `JOBS_BOARD_CONCURRENCY` | `900`, `8` | In-process board cache and parallel fetch limit |
@@ -359,8 +377,9 @@ placement-copilot/
 │  │  ├─ routers/ · services/ · providers/
 │  │  └─ models.py · schemas.py · config.py · main.py · errors.py · deps.py · db.py
 │  ├─ migrations/                Alembic
-│  ├─ data/                      mock_jobs.json · companies.json (verified employer boards)
+│  ├─ data/                      companies.json (verified employer boards)
 │  ├─ tests/                     175 pytest tests (API, job sourcing/fit/pay, grounding, skills, PDF, auth…)
+│  │  └─ fixtures/jobs.json      deterministic listings, used only with JOBS_PROVIDER=fixture
 │  └─ requirements.txt · requirements-dev.txt
 ├─ frontend/
 │  ├─ src/

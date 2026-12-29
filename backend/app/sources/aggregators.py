@@ -1,9 +1,9 @@
 """Aggregator and remote-feed connectors.
 
 Adzuna and Jooble are licensed APIs with their own attribution rules; both are
-optional and stay off until their keys are set. Jobicy, RemoteOK and the local
-mock feed are keyless supplements. No connector stores more than its terms
-allow and every listing links back to the original posting.
+optional and stay off until their keys are set. Jobicy and RemoteOK are keyless
+supplements. No connector stores more than its terms allow and every listing
+links back to the original posting. `fetch_fixture` is the test-only source.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from typing import Any
 import httpx
 
 from ..config import settings
-from ..tools import html_to_text, local_jobs
+from ..tools import fixture_jobs, html_to_text
 from .ats import USER_AGENT, _parse_dt, _salary_text, _trim
 from .base import RawJob, SourceOutcome
 
@@ -224,17 +224,18 @@ async def fetch_remoteok(client: httpx.AsyncClient) -> list[dict]:
     return [job.as_dict() for job in normalize_remoteok(response.json())]
 
 
-# ---- Mock fallback ---------------------------------------------------------
+# ---- Test fixture (only when JOBS_PROVIDER=fixture) ------------------------
 
 
-def fetch_mock() -> list[dict]:
+def fetch_fixture() -> list[dict]:
+    """Deterministic listings for tests; production never calls this."""
     now = datetime.now(timezone.utc)
     jobs: list[RawJob] = []
-    for index, item in enumerate(local_jobs()):
+    for index, item in enumerate(fixture_jobs()):
         jobs.append(
             RawJob(
-                source="mock_fallback",
-                external_id=f"mock:{item['id']}",
+                source="fixtures",
+                external_id=f"fixture:{item['id']}",
                 title=str(item.get("title") or "Untitled role"),
                 company=str(item.get("company") or "Unknown company"),
                 location=str(item.get("location") or "Remote"),

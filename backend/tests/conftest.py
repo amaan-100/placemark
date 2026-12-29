@@ -7,7 +7,7 @@ TEST_DIR = Path(tempfile.mkdtemp(prefix="placement-test-"))
 
 os.environ["ENVIRONMENT"] = "test"
 os.environ["DATABASE_URL"] = f"sqlite:///{(TEST_DIR / 'test.db').as_posix()}"
-os.environ["JOBS_PROVIDER"] = "mock"
+os.environ["JOBS_PROVIDER"] = "fixture"
 os.environ["LLM_PROVIDER"] = "disabled"
 os.environ["LLM_STATUS_CACHE_SECONDS"] = "0"
 os.environ["RATE_LIMIT_REQUESTS"] = "10000"

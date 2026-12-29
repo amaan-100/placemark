@@ -234,7 +234,7 @@ cd backend
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-Tests use an isolated SQLite database, mock jobs, and `LLM_PROVIDER=disabled` — no internet needed.
+Tests use an isolated SQLite database, fixture jobs, and `LLM_PROVIDER=disabled` - no internet needed.
 
 Frontend type-check / build:
 

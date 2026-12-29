@@ -387,7 +387,7 @@ export function StepMatches({
         <div className="mt-6">
           <EmptyState
             title="Ready to search."
-            body="Run a search to see live listings from employer career pages and job boards, ranked against your resume. If every live source is unavailable, a small mock feed keeps the flow working."
+            body="Run a search to see live listings from employer career pages and job boards, ranked against your resume. Every card links to the original posting and shows why it matched."
           />
         </div>
       ) : null}

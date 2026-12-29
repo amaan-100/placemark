@@ -30,7 +30,7 @@ describe('statusLabel', () => {
 describe('sourceLabel', () => {
   it('names the job sources, including combined summaries', () => {
     expect(sourceLabel('live_api')).toBe('Live jobs API');
-    expect(sourceLabel('mock_fallback')).toBe('Mock fallback');
+    expect(sourceLabel('fixtures')).toBe('Test fixtures');
     expect(sourceLabel('other_source')).toBe('other source');
     expect(sourceLabel('greenhouse+lever+adzuna')).toBe('Greenhouse + Lever + Adzuna');
     expect(sourceLabel('amazon')).toBe('Amazon Jobs');

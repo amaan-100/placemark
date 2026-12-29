@@ -19,10 +19,10 @@ def test_search_reports_hidden_counts_and_reasons(client, headers, sample_pdf):
     assert response.status_code == 200, response.text
     payload = response.json()
 
-    assert payload["source"] == "mock_fallback"
+    assert payload["source"] == "fixtures"
     assert payload["cached"] is False
     assert payload["scanned"] >= len(payload["jobs"])
-    assert payload["sources_checked"] == ["mock_fallback"]
+    assert payload["sources_checked"] == ["fixtures"]
     assert payload["sources_failed"] == []
     assert payload["hidden"].get("role", 0) >= 1
 
@@ -40,6 +40,45 @@ def test_search_reports_hidden_counts_and_reasons(client, headers, sample_pdf):
     )
     assert again.json()["cached"] is True
     assert again.json()["jobs"][0]["id"] == job["id"]
+
+
+def test_all_sources_down_returns_an_honest_503(client, headers, sample_pdf, monkeypatch):
+    _upload(client, headers, sample_pdf)
+    from app.sources import CollectedJobs
+
+    async def fake_collect(intent, provider):
+        return CollectedJobs(jobs=[], checked=set(), failed={"greenhouse", "lever", "jobicy"})
+
+    monkeypatch.setattr("app.services.jobs.collect_jobs", fake_collect)
+    response = client.post(
+        "/api/jobs/search",
+        headers=headers,
+        json={"query": "python developer"},
+    )
+    assert response.status_code == 503
+    payload = response.json()
+    assert payload["error"]["code"] == "jobs_unavailable"
+    assert payload["request_id"]
+
+
+def test_partial_outage_with_no_matches_is_an_empty_list(client, headers, sample_pdf, monkeypatch):
+    _upload(client, headers, sample_pdf)
+    from app.sources import CollectedJobs
+
+    async def fake_collect(intent, provider):
+        return CollectedJobs(jobs=[], checked={"greenhouse"}, failed={"lever"})
+
+    monkeypatch.setattr("app.services.jobs.collect_jobs", fake_collect)
+    response = client.post(
+        "/api/jobs/search",
+        headers=headers,
+        json={"query": "python developer"},
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["jobs"] == []
+    assert payload["sources_checked"] == ["greenhouse"]
+    assert payload["sources_failed"] == ["lever"]
 
 
 def test_search_supports_sort_modes_and_fit_evidence(client, headers, sample_pdf):

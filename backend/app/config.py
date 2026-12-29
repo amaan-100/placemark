@@ -66,7 +66,8 @@ class Settings(BaseSettings):
     max_resume_chars: int = 200_000
     pdf_magic_bytes: str = "%PDF-"
 
-    jobs_provider: Literal["auto", "live", "mock", "multi"] = "auto"
+    # `fixture` is for tests/local offline dev only; production uses `auto`.
+    jobs_provider: Literal["auto", "live", "multi", "fixture"] = "auto"
     jobs_api_url: str = "https://jobicy.com/api/v2/remote-jobs"
     jobs_api_url_2: str = "https://remoteok.com/api"
     jobs_api_timeout_seconds: float = 12.0

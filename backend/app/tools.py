@@ -501,29 +501,9 @@ def resume_facts(text: str) -> dict:
     return {"skills": extract_skills(text), "raw_text": text}
 
 
-def local_jobs() -> list[dict]:
-    return json.loads((BASE / "data/mock_jobs.json").read_text(encoding="utf-8"))
-
-
-def rank_jobs(jobs: list[dict], skills: list[str], goal: str, location: str | None = None) -> list[dict]:
-    words = set(re.findall(r"[a-zA-Z0-9+#.-]{3,}", goal.lower()))
-    loc_words = set(re.findall(r"[a-zA-Z0-9+#.-]{3,}", (location or "").lower()))
-    ranked = []
-    for job in jobs:
-        text = " ".join(
-            [
-                job.get("title", ""),
-                job.get("company", ""),
-                job.get("location", ""),
-                " ".join(job.get("skills", [])),
-            ]
-        ).lower()
-        skill_hits = sum(1 for skill in skills if skill.lower() in text)
-        goal_hits = sum(1 for word in words if word in text)
-        location_hits = sum(1 for word in loc_words if word in text) if loc_words else 0
-        base_score = skill_hits * 15 + goal_hits * 8 + location_hits * 10
-        ranked.append({**job, "match_score": min(100, base_score)})
-    return sorted(ranked, key=lambda item: item["match_score"], reverse=True)
+def fixture_jobs() -> list[dict]:
+    """Test-only job fixtures (`JOBS_PROVIDER=fixture`); never used in production."""
+    return json.loads((BASE / "tests" / "fixtures" / "jobs.json").read_text(encoding="utf-8"))
 
 
 SECTION_TITLES = {

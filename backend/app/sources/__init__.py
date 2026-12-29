@@ -1,4 +1,9 @@
-"""Job sources: public employer boards, licensed aggregators, remote feeds, mock."""
+"""Job sources: public employer boards, licensed aggregators, remote feeds.
+
+Production (`JOBS_PROVIDER=auto`) only returns real listings: if every source
+is unreachable the service raises `jobs_unavailable` instead of substituting
+sample data. `JOBS_PROVIDER=fixture` is the deterministic test-only path.
+"""
 
 from __future__ import annotations
 
@@ -8,8 +13,8 @@ from ..config import settings
 from .aggregators import (
     adzuna_enabled,
     fetch_aggregators,
+    fetch_fixture,
     fetch_jobicy,
-    fetch_mock,
     jooble_enabled,
 )
 from .ats import clear_board_cache, fetch_ats, load_registry
@@ -31,11 +36,10 @@ class CollectedJobs:
     jobs: list[dict] = field(default_factory=list)
     checked: set[str] = field(default_factory=set)
     failed: set[str] = field(default_factory=set)
-    mock: bool = False
 
 
 async def _jobicy_only() -> SourceOutcome:
-    """Legacy `live` mode: Jobicy only, no fallback."""
+    """`live` mode: Jobicy only, no fallback."""
     import httpx
 
     outcome = SourceOutcome()
@@ -66,11 +70,9 @@ def enabled_source_names() -> list[str]:
 
 async def collect_jobs(intent, provider: str) -> CollectedJobs:
     collected = CollectedJobs()
-    if provider == "mock":
-        rows = fetch_mock()
-        collected.jobs = rows
-        collected.checked = {"mock_fallback"}
-        collected.mock = True
+    if provider == "fixture":
+        collected.jobs = fetch_fixture()
+        collected.checked = {"fixtures"}
         return collected
 
     if provider == "live":
@@ -90,10 +92,5 @@ async def collect_jobs(intent, provider: str) -> CollectedJobs:
     collected.jobs = [*ats_outcome.jobs, *agg_outcome.jobs]
     collected.checked = ats_outcome.ok | agg_outcome.ok
     collected.failed = ats_outcome.failed | agg_outcome.failed
-
-    if provider == "auto" and not collected.jobs:
-        rows = fetch_mock()
-        collected.jobs = rows
-        collected.checked.add("mock_fallback")
-        collected.mock = True
+    # No synthetic fallback: when nothing answered, the service reports it.
     return collected

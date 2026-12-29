@@ -7,7 +7,7 @@ React/TypeScript SPA
     -> PlacementOrchestrator
       -> Resume | Job | Document | Interview | Application agents
         -> LLM provider (Ollama or OpenAI-compatible -> deterministic fallback)
-        -> job sources (employer boards Greenhouse/Lever/Ashby/Amazon; optional Adzuna/Jooble; remote feeds; mock fallback)
+        -> job sources (employer boards Greenhouse/Lever/Ashby/Amazon; optional Adzuna/Jooble; remote feeds)
         -> PyMuPDF resume parser
     -> SQLAlchemy + Alembic (SQLite now, Postgres later)
     -> agent_runs and audit_events
@@ -45,7 +45,14 @@ Step 02 fans out to several sources in parallel (see
 2. **Licensed aggregators** — Adzuna India and Jooble India when their keys are
    set; off otherwise.
 3. **Remote feeds** — Jobicy and RemoteOK as a supplementary pool.
-4. **Mock feed** — only when every live source is unavailable (and in tests).
+4. **Test fixtures** — only via `JOBS_PROVIDER=fixture` in tests and offline
+   development; production never falls back to sample listings.
+
+If every live source is unreachable the search returns `503 jobs_unavailable`
+with the standard error envelope. If at least one source answered and no listing
+passed the gates, the response is an honest empty list with `sources_failed`
+listing what was down. `sources_checked` reports which sources answered, and
+each job records its origin so the UI can show it.
 
 `backend/app/job_intent.py` turns the query and location into an intent and
 applies explainable gates: freshness (45 days), level (an internship query

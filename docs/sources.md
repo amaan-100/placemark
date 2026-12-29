@@ -33,7 +33,7 @@ legal advice; re-read a source's terms before changing how its data is used.
 | **Jooble (India)** | `POST https://in.jooble.org/api/{key}` | `JOOBLE_API_KEY` (free, 100 req/day) | REST API for webmasters; country-specific key; snippet + link only; free plan ~100 requests/day. | "Jobs by Jooble" | per-search cache | shipped, off until keyed |
 | **Jobicy** | `GET https://jobicy.com/api/jobs?count=100` | none | Public remote-jobs API; unified endpoint returns `jobDescription`, `jobLevel`, `jobGeo`, `pubDate`, salary. Kept as a supplementary remote feed (US/EU-skewed, senior-heavy — now filtered). | "Jobicy" | per search | shipped |
 | **RemoteOK** | `GET https://remoteok.com/api` | none | Public JSON feed; remote only; `date`, tags, salary. | "RemoteOK" | per search | shipped |
-| **Mock feed** | `backend/data/mock_jobs.json` | — | Local fixture used by tests and as the last-resort fallback when every live source fails. | marked "Mock fallback" | immediate | shipped |
+| **Test fixtures** (tests only) | `backend/tests/fixtures/jobs.json` | — | Deterministic listings for pytest and offline dev; selected with `JOBS_PROVIDER=fixture`. Production (`auto`) never falls back to them — an all-sources outage is a `503 jobs_unavailable`. | "Test fixtures" | immediate | shipped |
 
 ## Wired architecture notes
 
