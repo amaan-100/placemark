@@ -89,6 +89,12 @@ class Settings(BaseSettings):
     adzuna_country: str = "in"
     jooble_api_key: str = ""
     jooble_api_url: str = "https://in.jooble.org/api"
+    # Candidate pool kept per search so the sort tabs stay instant, and the
+    # number of top candidates the LLM is asked to rerank in one call.
+    jobs_candidate_pool: int = 24
+    jobs_rerank_enabled: bool = True
+    jobs_rerank_limit: int = 20
+    jobs_rerank_timeout_seconds: float = 25.0
 
     rate_limit_requests: int = 120
     rate_limit_window_seconds: int = 60

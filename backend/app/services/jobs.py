@@ -1,13 +1,26 @@
+import asyncio
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..config import settings
-from ..job_intent import dedupe_jobs, level_label, parse_intent, rank_with_report
+from ..job_intent import (
+    _location_fit,
+    _sort_key,
+    apply_llm_fit,
+    dedupe_jobs,
+    level_label,
+    parse_intent,
+    rank_with_report,
+)
+from ..job_rerank import rerank_jobs
 from ..models import Job, Resume, utcnow
 from ..sources import collect_jobs
+
+SORT_MODES = {"fit", "newest", "pay", "near"}
 
 
 @dataclass
@@ -19,6 +32,8 @@ class SearchResult:
     scanned: int = 0
     sources_checked: list[str] = field(default_factory=list)
     sources_failed: list[str] = field(default_factory=list)
+    sort: str = "fit"
+    reranked: bool = False
 
 
 def _cache_cutoff():
@@ -41,26 +56,34 @@ def _cached_rows(db: Session, session_id: str, query: str, search_location: str 
 
 
 def _payload_from_rows(rows: list[Job]) -> list[dict]:
-    return [
-        {
-            "id": row.id,
-            "title": row.title,
-            "company": row.company,
-            "location": row.location,
-            "url": row.url,
-            "skills": row.skills or [],
-            "deadline": row.deadline,
-            "source": row.source,
-            "description": row.description or "",
-            "posted_at": row.posted_at,
-            "seniority": row.seniority or "",
-            "employment_type": row.employment_type or "",
-            "salary": row.salary or "",
-            "attribution": row.attribution or "",
-            "raw": row.raw or {},
-        }
-        for row in rows
-    ]
+    payload: list[dict] = []
+    for row in rows:
+        raw = row.raw or {}
+        fit = raw.get("_fit") or {}
+        payload.append(
+            {
+                "id": row.id,
+                "title": row.title,
+                "company": row.company,
+                "location": row.location,
+                "url": row.url,
+                "skills": row.skills or [],
+                "deadline": row.deadline,
+                "source": row.source,
+                "description": row.description or "",
+                "posted_at": row.posted_at,
+                "seniority": row.seniority or "",
+                "employment_type": row.employment_type or "",
+                "salary": row.salary or "",
+                "attribution": row.attribution or "",
+                "raw": raw,
+                "_stored_fit": fit.get("llm_fit"),
+                "_stored_reason": fit.get("reason") or "",
+                "_stored_missing": fit.get("missing") or [],
+                "_stored_source": fit.get("source") or "template",
+            }
+        )
+    return payload
 
 
 _ROLE_WORDS = ("role", "responsibilit", "you will", "requirements", "qualification", "what you", "team")
@@ -134,6 +157,12 @@ def _out(job: dict) -> dict:
         "salary": job.get("salary") or "",
         "attribution": job.get("attribution") or "",
         "reasons": list(job.get("reasons") or []),
+        "fit_reason": job.get("fit_reason") or "",
+        "fit_source": job.get("fit_source") or "template",
+        "matched_skills": list(job.get("matched_skills") or []),
+        "missing_skills": list(job.get("missing_skills") or []),
+        "pay_monthly_inr": job.get("pay_monthly_inr"),
+        "pay_label": job.get("pay_label") or "",
     }
 
 
@@ -143,6 +172,52 @@ def _source_summary(names: set[str]) -> str:
     if names == {"mock_fallback"}:
         return "mock_fallback"
     return "+".join(sorted(names))
+
+
+def _ts(value: Any) -> float:
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return 0.0
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        return value.timestamp()
+    return 0.0
+
+
+def sort_jobs(jobs: list[dict], sort: str, query: str, location: str | None = None) -> list[dict]:
+    """Order results for the selected view.
+
+    - fit     best resume fit first (default)
+    - newest  most recently posted first
+    - pay     highest disclosed INR pay first; undisclosed pay goes last
+    - near    closest location first (same city > remote > other India)
+    """
+    if sort == "newest":
+        return sorted(
+            jobs,
+            key=lambda job: (-_ts(job.get("posted_at")), -int(job.get("match_score") or 0)),
+        )
+    if sort == "pay":
+        return sorted(
+            jobs,
+            key=lambda job: (
+                job.get("pay_monthly_inr") is None,
+                -(int(job.get("pay_monthly_inr") or 0)),
+                -int(job.get("match_score") or 0),
+            ),
+        )
+    if sort == "near":
+        intent = parse_intent(query, location)
+
+        def near_key(job: dict) -> tuple[int, int]:
+            _, points, _ = _location_fit(intent, job.get("location") or "")
+            return (-points, -int(job.get("match_score") or 0))
+
+        return sorted(jobs, key=near_key)
+    return sorted(jobs, key=_sort_key)
 
 
 def _persist(
@@ -166,6 +241,15 @@ def _persist(
 
     for item in jobs:
         key = (item["source"], item["external_id"])
+        raw = dict(item.get("raw") or {})
+        raw.pop("_skill_set", None)
+        raw["_fit"] = {
+            "llm_fit": item.get("_llm_fit"),
+            "reason": item.get("fit_reason") or "",
+            "source": item.get("fit_source") or "template",
+            "matched": list(item.get("matched_skills") or []),
+            "missing": list(item.get("missing_skills") or []),
+        }
         values = {
             "query": query,
             "search_location": search_location,
@@ -175,7 +259,7 @@ def _persist(
             "url": item.get("url") or "",
             "skills": item.get("skills") or [],
             "deadline": item.get("deadline"),
-            "raw": item.get("raw") or {},
+            "raw": raw,
             "fetched_at": now,
             "description": item.get("description") or "",
             "posted_at": item.get("posted_at"),
@@ -198,41 +282,88 @@ def _persist(
     return result
 
 
+def _restore_fit(job: dict) -> None:
+    """Re-apply a stored rerank score on a cached result."""
+    stored_fit = job.get("_stored_fit")
+    if stored_fit is not None:
+        apply_llm_fit(
+            job,
+            int(stored_fit),
+            job.get("_stored_reason") or "",
+            job.get("_stored_missing") or [],
+        )
+        return
+    if job.get("_stored_source") == "ai":
+        job["fit_source"] = "ai"
+        job["fit_reason"] = job.get("_stored_reason") or job.get("fit_reason") or ""
+        if job.get("_stored_missing"):
+            job["missing_skills"] = list(job["_stored_missing"])[:4]
+
+
 async def search_jobs(
     db: Session,
     session_id: str,
     query: str,
     resume: Resume,
     location: str | None = None,
+    sort: str = "fit",
 ) -> SearchResult:
     facts = resume.facts or {}
     skills = list(facts.get("skills") or [])
     search_location = (location or "").strip()
+    if sort not in SORT_MODES:
+        sort = "fit"
 
     rows = _cached_rows(db, session_id, query, search_location)
     if rows:
         payload = _payload_from_rows(rows)
         report = rank_with_report(payload, skills, query, location or None)
-        visible = report.jobs[: settings.jobs_max_results]
+        for job in report.jobs:
+            _restore_fit(job)
+        ordered = sort_jobs(report.jobs, sort, query, location or None)[: settings.jobs_max_results]
         return SearchResult(
             source=_source_summary({job["source"] for job in payload}),
             cached=True,
-            jobs=[_out(job) for job in visible],
+            jobs=[_out(job) for job in ordered],
             hidden=report.hidden,
             scanned=len(payload),
             sources_checked=sorted({job["source"] for job in payload}),
             sources_failed=[],
+            sort=sort,
+            reranked=any(job.get("fit_source") == "ai" for job in payload),
         )
 
     intent = parse_intent(query, location)
     collected = await collect_jobs(intent, settings.jobs_provider)
     deduped = dedupe_jobs(collected.jobs)
     report = rank_with_report(deduped, skills, query, location or None)
-    visible = report.jobs[: settings.jobs_max_results]
-    row_map = _persist(db, session_id, query, search_location, visible)
+    pool = report.jobs[: max(settings.jobs_candidate_pool, settings.jobs_max_results)]
+
+    reranked_used = False
+    if settings.jobs_rerank_enabled and pool and settings.llm_enabled:
+        try:
+            mapping, meta = await asyncio.wait_for(
+                rerank_jobs(resume.text or "", skills, pool, limit=settings.jobs_rerank_limit),
+                timeout=settings.jobs_rerank_timeout_seconds,
+            )
+        except asyncio.TimeoutError:
+            mapping, meta = {}, {"used": False}
+        if mapping:
+            reranked_used = bool(meta.get("used", True))
+            for index, entry in mapping.items():
+                if not 0 <= index < len(pool):
+                    continue
+                apply_llm_fit(
+                    pool[index], int(entry["fit"]), entry.get("reason", ""), entry.get("missing")
+                )
+                pool[index]["_llm_fit"] = int(entry["fit"])
+            pool.sort(key=_sort_key)
+
+    row_map = _persist(db, session_id, query, search_location, pool)
+    ordered = sort_jobs(pool, sort, query, location or None)[: settings.jobs_max_results]
 
     out: list[dict] = []
-    for job in visible:
+    for job in ordered:
         row = row_map.get((job["source"], job["external_id"]))
         if row is not None:
             job["id"] = row.id
@@ -248,4 +379,6 @@ async def search_jobs(
         scanned=len(deduped),
         sources_checked=sorted(checked),
         sources_failed=sorted(collected.failed),
+        sort=sort,
+        reranked=reranked_used,
     )

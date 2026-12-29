@@ -27,7 +27,7 @@ Shipped and verified on `main`:
 - Mock interviews with a weighted rubric and weak-area tracking
 - Accounts with cross-device sessions (Neon Managed Better Auth)
 - Workspace and account deletion, 30-day anonymous retention
-- **160 backend tests** and **19 frontend tests**, run in CI on every push,
+- **175 backend tests** and **19 frontend tests**, run in CI on every push,
   live on Render + Vercel + Neon
 - Optional Sentry error tracking for unhandled server errors (`SENTRY_DSN`)
 - A drawn brand mark — one SVG geometry behind the tab icon, both headers, the
@@ -262,6 +262,15 @@ marketing director; nothing in India; nothing entry-level.
 - Dedupe by company + title + location with employer-direct copies winning.
 - Job cards show a role-centred snippet, level, salary, relative posted age,
   source, attribution and a direct apply link.
+- **Fit rework and sort tabs (follow-up commit):** skills are read from the
+  requirements/responsibilities section of each listing and scored as coverage
+  (matched ÷ recognised skills, smoothed for thin sets); weights are
+  fit-first (role 30 + coverage 40 vs location 8 + freshness 7); the top 20
+  gated candidates are reranked by the configured LLM against the resume
+  (blended 65/35, fails open with a 25 s timeout); cards show
+  `fit_source` (AI fit vs Template fit), matched coverage and missing skills;
+  INR pay is parsed from the description; sort tabs offer Best fit, Newest,
+  Pay (disclosed INR only) and Nearest. No fake "best company" score.
 - No scraping of LinkedIn or Naukri; no login or anti-bot bypass anywhere.
 
 **What is explicitly not done yet (Phase 1–2 of
@@ -273,6 +282,8 @@ marketing director; nothing in India; nothing entry-level.
 - **User-pasted job link / bookmarklet** — fetches one public page the student
   supplies, parses `JobPosting` JSON-LD, and drafts for it. Covers every board
   including Internshala and Unstop without scraping them.
+- **Company signals** beyond name/type (ratings, size) if a licensed source
+  ever supplies them — deliberately no invented "best company" score.
 - **Saved searches + "new since your last visit"** and job-alert email
   ingestion; a scheduled refresh job instead of the in-process board cache.
 - **Careerjet India** (publisher key, click-through links).

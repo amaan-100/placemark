@@ -17,6 +17,8 @@ export type ResumeInfo = {
   created_at: string;
 };
 
+export type JobSort = 'fit' | 'newest' | 'pay' | 'near';
+
 export type Job = {
   id: number;
   title: string;
@@ -34,6 +36,12 @@ export type Job = {
   salary: string;
   attribution: string;
   reasons: string[];
+  fit_reason: string;
+  fit_source: 'ai' | 'template' | string;
+  matched_skills: string[];
+  missing_skills: string[];
+  pay_monthly_inr: number | null;
+  pay_label: string;
 };
 
 export type JobSearchResponse = {
@@ -44,6 +52,8 @@ export type JobSearchResponse = {
   scanned: number;
   sources_checked: string[];
   sources_failed: string[];
+  sort: string;
+  reranked: boolean;
 };
 
 export type ApplicationStatus = 'PENDING_APPROVAL' | 'APPROVED' | 'APPLIED' | string;

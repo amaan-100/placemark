@@ -159,9 +159,37 @@ def test_skills_and_reasons_are_explained():
     report = rank_with_report([_job(skills=["python", "linux"])], ["python", "linux", "sql"], "cybersecurity internship", "Mumbai")
     job = report.jobs[0]
     assert job["match_score"] > 50
-    assert any("Matches your skills" in reason for reason in job["reasons"])
+    assert any("Skills 2/2" in reason for reason in job["reasons"])
     assert any("Internship" in reason for reason in job["reasons"])
     assert job["seniority"] == "Internship"
+    assert job["fit_source"] == "template"
+    assert job["matched_skills"] == ["linux", "python"]
+    assert job["missing_skills"] == []
+    assert job["fit_reason"].startswith("Skill overlap 2/2")
+
+
+def test_skill_coverage_prefers_the_role_the_resume_covers():
+    lean = _job(company="Lean", title="Cybersecurity Intern", skills=["python", "linux"])
+    broad = _job(
+        company="Broad",
+        title="Cybersecurity Intern",
+        skills=["python", "linux", "java", "go", "rust", "aws", "azure", "docker"],
+    )
+    report = rank_with_report([broad, lean], ["python", "linux"], "cybersecurity internship", "")
+    assert [job["company"] for job in report.jobs] == ["Lean", "Broad"]
+    assert report.jobs[0]["fit_reason"].startswith("Skill overlap 2/2")
+    assert len(report.jobs[1]["missing_skills"]) == 4
+
+
+def test_pay_from_the_description_is_exposed():
+    job = _job(
+        title="Cybersecurity Intern",
+        description="Stipend: ₹25,000 per month. Threat triage with Python.",
+        skills=["python"],
+    )
+    report = rank_with_report([job], ["python"], "cybersecurity internship", "")
+    assert report.jobs[0]["pay_monthly_inr"] == 25000
+    assert "25,000" in report.jobs[0]["pay_label"]
 
 
 def test_dedupe_prefers_the_employer_direct_listing():

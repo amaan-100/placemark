@@ -19,7 +19,7 @@ async def jobs_search(
 ) -> JobSearchResponse:
     resume = latest_resume_or_error(db, session_id)
     started = time.perf_counter()
-    result = await search_jobs(db, session_id, req.query, resume, req.location)
+    result = await search_jobs(db, session_id, req.query, resume, req.location, req.sort)
     latency_ms = (time.perf_counter() - started) * 1000
 
     record_run(
@@ -35,8 +35,10 @@ async def jobs_search(
             "count": len(result.jobs),
             "scanned": result.scanned,
             "hidden": result.hidden,
+            "sort": result.sort,
             "sources_ok": len(result.sources_checked),
             "sources_failed": len(result.sources_failed),
+            "llm": {"used": result.reranked},
         },
         latency_ms=latency_ms,
         input_text=req.query,
@@ -50,4 +52,6 @@ async def jobs_search(
         scanned=result.scanned,
         sources_checked=result.sources_checked,
         sources_failed=result.sources_failed,
+        sort=result.sort,
+        reranked=result.reranked,
     )

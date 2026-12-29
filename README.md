@@ -19,7 +19,7 @@ and practise the interview. Nothing is ever submitted on the student's behalf.
 | Step | What happens |
 | --- | --- |
 | **01 Profile** | Upload a text-based PDF. The Resume Agent extracts skills and a short summary using PyMuPDF, a 116-term skill vocabulary with alias normalisation, and a grounded fact check. Skills that only appear as aspirations are ignored. |
-| **02 Matches** | The Job Agent reads verified employer job boards (Greenhouse, Lever, Ashby, Amazon Jobs — 34 India-hiring companies in `backend/data/companies.json`), optional Adzuna/Jooble India when keyed, and remote feeds. It parses your role, level and location, hides senior/off-role/old/out-of-location roles with visible counts, and ranks what is left on role fit, your resume skills, level, location and freshness. |
+| **02 Matches** | The Job Agent reads verified employer job boards (Greenhouse, Lever, Ashby, Amazon Jobs — 34 India-hiring companies in `backend/data/companies.json`), optional Adzuna/Jooble India when keyed, and remote feeds. It parses your role, level and location, hides senior/off-role/old/out-of-location roles with visible counts, scores resume **skill coverage** and reranks the top candidates with the LLM (failing open to the deterministic score). Cards show why a job fits and what's missing; sort by **Best fit**, **Newest**, **Pay** (disclosed INR) or **Nearest**. |
 | **03 Approve** | The Document Agent writes a cover note and a tailored resume for one chosen role. Read both, edit them, then approve explicitly in the approval dialog. Editing an approved or applied draft resets it to `PENDING_APPROVAL`. |
 | **04 Practice** | The Interview Agent asks role-specific questions one at a time (up to three turns) and scores each answer against a four-part rubric — relevance, structure, evidence, accuracy — keeping a history and weak areas. |
 
@@ -41,7 +41,7 @@ recorded in `audit_events`.
 | Agent | Responsibility |
 | --- | --- |
 | **Resume Agent** | Extracts text from the PDF, grounds skills against the document, and writes a short profile summary. |
-| **Job Agent** | Fans out to employer boards and aggregators, normalises and dedupes listings, applies intent-aware level/location/freshness gates, and returns an explainable ranking (with mock fallback only when every live source fails). |
+| **Job Agent** | Fans out to employer boards and aggregators, normalises and dedupes listings, applies intent-aware level/location/freshness gates, scores resume skill coverage, reranks the top candidates against the resume, and returns an explainable, sortable ranking (mock fallback only when every live source fails). |
 | **Document Agent** | Drafts the cover note and the role-targeted resume in one LLM call, then runs both through the grounding guards. |
 | **Interview Agent** | Asks a role-specific question, evaluates the answer with a weighted rubric, and follows up on weak areas. |
 | **Application Agent** | Enforces the approval gate and records the audit trail. It produces no text, so it appears in the approval queue and audit log rather than the trace drawer. |
@@ -150,7 +150,7 @@ More detail in [docs/architecture.md](docs/architecture.md).
 | AI | Ollama or any OpenAI-compatible gateway; deterministic fallback for every generation |
 | Auth | Optional accounts with Neon Managed Better Auth (JWT/JWKS verification, server-side) |
 | Frontend | React 19, TypeScript, Vite, Tailwind CSS v4, framer-motion, lucide-react |
-| Tests & CI | pytest (160 tests), Vitest (19 tests), GitHub Actions running both plus typecheck/build |
+| Tests & CI | pytest (175 tests), Vitest (19 tests), GitHub Actions running both plus typecheck/build |
 | Ops | Render (backend), Vercel (frontend), optional Sentry, GitHub Actions deploy workflow |
 
 ## Quick start
@@ -224,7 +224,7 @@ cd frontend
 npm test
 ```
 
-The suite is **160 backend tests + 19 frontend tests**. GitHub Actions
+The suite is **175 backend tests + 19 frontend tests**. GitHub Actions
 (`.github/workflows/deploy.yml`) runs on every push and pull request: backend tests, frontend
 typecheck + build, frontend tests. The `deploy` job `needs: test`, runs only on `main`, and only
 after the test job passes.
@@ -244,6 +244,8 @@ Copy `backend/.env.example` to `backend/.env` and adjust. Key backend variables:
 | `JOBS_ATS_ENABLED`, `JOBS_AMAZON_ENABLED` | `true` | Public employer boards (Greenhouse, Lever, Ashby) and Amazon Jobs |
 | `JOBS_REMOTE_ENABLED` | `true` | Jobicy + RemoteOK supplementary remote feeds |
 | `JOBS_BOARD_CACHE_SECONDS`, `JOBS_BOARD_CONCURRENCY` | `900`, `8` | In-process board cache and parallel fetch limit |
+| `JOBS_CANDIDATE_POOL` | `24` | Jobs kept per search so sort tabs stay instant |
+| `JOBS_RERANK_ENABLED`, `JOBS_RERANK_LIMIT`, `JOBS_RERANK_TIMEOUT_SECONDS` | `true`, `20`, `25` | LLM rerank of the top gated candidates against the resume; fails open on timeout or error |
 | `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` | empty | Free Adzuna India API key; off until both are set |
 | `JOOBLE_API_KEY` | empty | Free Jooble India key (100 req/day); off until set |
 | `JOBS_CACHE_TTL_SECONDS` | `3600` | Cached search TTL |
@@ -346,7 +348,9 @@ placement-copilot/
 ├─ backend/
 │  ├─ app/
 │  │  ├─ agents.py               Resume / Job / Document / Interview / Application agents
-│  │  ├─ job_intent.py           query intent, level/location/freshness gates, explainable ranking
+│  │  ├─ job_intent.py           query intent, gates, skill-coverage fit scoring, sort keys
+│  │  ├─ job_rerank.py           LLM rerank of top candidates against the resume (fails open)
+│  │  ├─ job_pay.py              INR stipend/CTC parsing for display and Pay sort
 │  │  ├─ sources/                Greenhouse, Lever, Ashby, Amazon Jobs, Adzuna, Jooble, remote feeds
 │  │  ├─ grounding.py            pattern guard + semantic-audit helpers
 │  │  ├─ tools.py                skill vocabulary & aliases, PDF parsing, deterministic drafts, rubric
@@ -356,7 +360,7 @@ placement-copilot/
 │  │  └─ models.py · schemas.py · config.py · main.py · errors.py · deps.py · db.py
 │  ├─ migrations/                Alembic
 │  ├─ data/                      mock_jobs.json · companies.json (verified employer boards)
-│  ├─ tests/                     160 pytest tests (API, job sourcing, grounding, skills, PDF, auth…)
+│  ├─ tests/                     175 pytest tests (API, job sourcing/fit/pay, grounding, skills, PDF, auth…)
 │  └─ requirements.txt · requirements-dev.txt
 ├─ frontend/
 │  ├─ src/

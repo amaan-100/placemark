@@ -20,6 +20,7 @@ from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from typing import Any
 
+from .job_pay import parse_pay
 from .tools import SKILL_ALIASES, extract_skills
 
 TOKEN_RE = re.compile(r"[a-z0-9+#.]+")
@@ -282,6 +283,7 @@ class Verdict:
     reasons: tuple[str, ...] = ()
     level: str = ""
     matched_skills: tuple[str, ...] = ()
+    missing_skills: tuple[str, ...] = ()
 
 
 def _location_city(text: str) -> str:
@@ -460,52 +462,100 @@ def _location_fit(intent: QueryIntent, job_location: str) -> tuple[bool, int, st
     india = _is_india(low)
     foreign_remote = remote and _foreign_remote(low)
 
+    # Location is a gate first and a small tie-breaker afterwards: a clearly
+    # better-fitting role in another Indian city must outrank a weaker one
+    # that happens to share the candidate's city.
     if intent.location_kind == "":
         if remote:
-            return True, 10, "Remote"
+            return True, 6, "Remote"
         if india:
-            return True, 8, "India"
-        return True, 6, ""
+            return True, 5, "India"
+        return True, 3, ""
 
     if intent.location_kind == "remote":
         if not remote:
             return False, 0, ""
-        return True, 15 if (india or not foreign_remote) else 10, "Remote"
+        return True, 8 if (india or not foreign_remote) else 6, "Remote"
 
     if intent.location_kind == "city":
         if intent.city == "india":
             if india:
-                return True, 15, "India"
+                return True, 8, "India"
             if remote and not foreign_remote:
-                return True, 12, "Remote"
+                return True, 6, "Remote"
             return False, 0, ""
         if intent.city and (intent.city in low):
-            return True, 15, intent.city.title()
+            return True, 8, intent.city.title()
         if remote and not foreign_remote:
-            return True, 12, "Remote"
+            return True, 6, "Remote"
         if india:
-            return True, 7, "India"
+            return True, 4, "India"
         if not low:
-            return True, 5, ""
+            return True, 3, ""
         return False, 0, ""
 
     # Free-text location (a city outside India, a region, a country).
     if intent.location and intent.location.lower() in low:
-        return True, 15, intent.location.title()
+        return True, 8, intent.location.title()
     if remote:
-        return True, 8, "Remote"
+        return True, 5, "Remote"
     if not low:
-        return True, 5, ""
+        return True, 3, ""
     return False, 0, ""
 
 
-SKILL_TEXT_LIMIT = 1200
+SKILL_TEXT_LIMIT = 1400
+_ROLE_TEXT_LIMIT = 1900
+# Explicit requirement sections come first (in this order); if none exist we
+# fall back to the earliest role/skills heading and read a longer window.
+_REQUIREMENT_MARKERS = (
+    "requirements",
+    "qualifications",
+    "must have",
+    "must-have",
+    "what you'll need",
+    "what you need",
+    "what we're looking for",
+    "what we are looking for",
+)
+_ROLE_MARKERS = (
+    "skills",
+    "responsibilities",
+    "key responsibilities",
+    "about the role",
+    "role overview",
+    "you will",
+)
+
+
+def _skill_text(job: dict) -> str:
+    """The part of a description most likely to name skills.
+
+    Job boards put company boilerplate first ("Who are we? …") and skills are
+    often mentioned only inside a "Requirements" or "Responsibilities" block.
+    Reading only the head under-counts skills for those listings.
+    """
+    title = job.get("title") or ""
+    desc = job.get("description") or ""
+    low = desc.lower()
+    for marker in _REQUIREMENT_MARKERS:
+        index = low.find(marker)
+        if index >= 0:
+            return f"{title}\n{desc[index : index + SKILL_TEXT_LIMIT]}"
+    start = None
+    for marker in _ROLE_MARKERS:
+        index = low.find(marker)
+        if index >= 0 and (start is None or index < start):
+            start = index
+    if start is not None:
+        return f"{title}\n{desc[start : start + _ROLE_TEXT_LIMIT]}"
+    return f"{title}\n{desc[:SKILL_TEXT_LIMIT]}"
 
 
 def _skills_of(job: dict) -> set[str]:
     """Canonical skill set for a listing.
 
-    Extraction is the expensive part, so it is run lazily on a truncated head
+    Extraction is the expensive part, so it is run lazily on a bounded window
     of the description and only for listings that already cleared the cheap
     gates.
     """
@@ -514,8 +564,7 @@ def _skills_of(job: dict) -> set[str]:
 
     listed = {str(skill).strip().lower() for skill in (job.get("skills") or []) if str(skill).strip()}
     if not listed:
-        text = f"{job.get('title', '')}\n{(job.get('description') or '')[:SKILL_TEXT_LIMIT]}"
-        listed = set(extract_skills(text))
+        listed = set(extract_skills(_skill_text(job), aspirational=False))
     job["_skill_set"] = listed
     return listed
 
@@ -539,27 +588,27 @@ def _role_points(intent: QueryIntent, job: dict) -> tuple[int, list[str]]:
         expansions = ROLE_EXPANSIONS.get(term, ())
         term_points = 0
         if _has_word(title, term) or _has_word(title, canonical):
-            term_points = 16
+            term_points = 20
         elif any(_has_word(title, expansion) for expansion in expansions):
-            term_points = 13
+            term_points = 16
         elif term in listed or canonical in listed:
-            term_points = 10
+            term_points = 12
         elif any(expansion in listed for expansion in expansions):
-            term_points = 7
+            term_points = 8
         elif len(term) >= 4 and _has_word(desc, term):
-            term_points = 4
+            term_points = 5
         elif any(len(expansion) >= 4 and _has_word(desc, expansion) for expansion in expansions):
-            term_points = 3
+            term_points = 4
         if term_points:
             matched.append(term)
             points += term_points
 
-    return min(40, points), matched
+    return min(30, points), matched
 
 
 def _recency(posted_at: datetime | None) -> tuple[bool, int, str]:
     if posted_at is None:
-        return True, 3, ""
+        return True, 2, ""
     if posted_at.tzinfo is None:
         posted_at = posted_at.replace(tzinfo=timezone.utc)
     age = datetime.now(timezone.utc) - posted_at
@@ -567,12 +616,12 @@ def _recency(posted_at: datetime | None) -> tuple[bool, int, str]:
     if age > timedelta(days=45):
         return False, 0, ""
     if days <= 3:
-        return True, 10, "Posted in the last 3 days"
+        return True, 7, "Posted in the last 3 days"
     if days <= 14:
-        return True, 8, f"Posted {days} days ago"
-    if days <= 30:
         return True, 5, f"Posted {days} days ago"
-    return True, 2, f"Posted {days} days ago"
+    if days <= 30:
+        return True, 3, f"Posted {days} days ago"
+    return True, 1, f"Posted {days} days ago"
 
 
 def evaluate(
@@ -623,7 +672,7 @@ def evaluate(
             years = min_years(description)
             if years is not None and years >= 3:
                 return Verdict(False, reason="seniority", level=level)
-        level_points = 15 if level == "intern" else (14 if level == "entry" else 10)
+        level_points = 15 if level == "intern" else (12 if level == "entry" else 8)
         if level == "intern":
             level_reason = "Internship"
         elif level == "entry":
@@ -640,15 +689,29 @@ def evaluate(
         return Verdict(False, reason="role", level=level)
     role_reason = f'Role matches "{matched_roles[0]}"' if matched_roles else ""
 
-    # 5. Skill overlap with the resume (canonical skill names only)
+    # 5. Skill coverage against the resume (canonical skill names only).
+    # Fraction of the job's recognised skills the resume already has — a
+    # listing that asks for eight things and overlaps two should not beat one
+    # that asks for four and overlaps three.
     skill_points = 0
     matched_skills: list[str] = []
+    missing_skills: list[str] = []
     if include_skills:
+        job_skills = _skills_of(job)
         resume_set = {_canonical(str(skill).lower()) for skill in resume_skills}
-        matched_skills = sorted(resume_set & _skills_of(job))
-        skill_points = min(25, len(matched_skills) * 6)
-        if matched_skills:
-            skills_reason = "Matches your skills: " + ", ".join(matched_skills[:3])
+        matched_skills = sorted(resume_set & job_skills)
+        missing_skills = sorted(job_skills - resume_set)
+        if job_skills:
+            # Smooth the denominator for thin skill sets: matching 1 of 1
+            # skill found should not be a perfect coverage score.
+            coverage = len(matched_skills) / max(len(job_skills), 3)
+            skill_points = min(40, round(32 * coverage) + min(8, len(matched_skills) * 2))
+            if matched_skills:
+                skills_reason = f"Skills {len(matched_skills)}/{len(job_skills)}: " + ", ".join(
+                    matched_skills[:3]
+                )
+        else:
+            skill_points = 2
 
     # Order matters: the first three are what the card shows.
     reasons = [
@@ -664,6 +727,7 @@ def evaluate(
         reasons=tuple(reasons),
         level=level,
         matched_skills=tuple(matched_skills),
+        missing_skills=tuple(missing_skills),
     )
 
 
@@ -707,7 +771,20 @@ def rank_with_report(
         verdict = evaluate(job, intent, skills, include_skills=True)
         if not verdict.ok:
             continue
-        extracted = sorted(_skills_of(job))[:12]
+        job_skills = _skills_of(job)
+        extracted = sorted(job_skills)[:12]
+        pay_monthly, pay_label = parse_pay(job.get("description") or "", job.get("salary") or "")
+        label = level_label(verdict.level)
+        if job_skills:
+            covered = len(verdict.matched_skills)
+            base = (
+                f"Skill overlap {covered}/{len(job_skills)}"
+                if covered
+                else "No resume-skill overlap yet"
+            )
+        else:
+            base = "Role keyword match"
+        template_reason = f"{base} · {label}" if label else base
         report.jobs.append(
             {
                 **job,
@@ -715,7 +792,13 @@ def rank_with_report(
                 "match_score": verdict.score,
                 "reasons": list(verdict.reasons[:3]),
                 "level": verdict.level,
-                "seniority": level_label(verdict.level),
+                "seniority": label,
+                "fit_reason": template_reason,
+                "fit_source": "template",
+                "matched_skills": list(verdict.matched_skills[:6]),
+                "missing_skills": list(verdict.missing_skills[:4]),
+                "pay_monthly_inr": pay_monthly,
+                "pay_label": pay_label,
                 # Used to centre the description snippet on what matched.
                 "_snippet_keywords": [*intent.role_terms, *verdict.matched_skills],
             }
@@ -729,6 +812,29 @@ def rank_with_report(
 def rank_jobs(jobs: list[dict], skills: list[str], goal: str, location: str | None = None) -> list[dict]:
     """Compatibility wrapper for the orchestrator: ranked, filtered jobs only."""
     return rank_with_report(jobs, skills, goal, location).jobs
+
+
+RERANK_WEIGHT = 0.65
+
+
+def apply_llm_fit(
+    job: dict, llm_fit: int, reason: str = "", missing: list[str] | None = None
+) -> None:
+    """Blend the model's fit score with the deterministic score.
+
+    Fit is the dominant term: the deterministic gates still decide *whether* a
+    job is shown, the rerank decides *how well* it fits this resume.
+    """
+    deterministic = int(job.get("match_score") or 0)
+    blended = round(RERANK_WEIGHT * max(0, min(100, int(llm_fit))) + (1 - RERANK_WEIGHT) * deterministic)
+    job["match_score"] = max(0, min(100, blended))
+    job["fit_source"] = "ai"
+    if reason:
+        job["fit_reason"] = reason[:160]
+    if missing:
+        cleaned = [str(item).strip().lower() for item in missing if str(item).strip()]
+        if cleaned:
+            job["missing_skills"] = cleaned[:4]
 
 
 def dedupe_key(job: dict) -> tuple[str, str, str]:

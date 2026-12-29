@@ -335,10 +335,10 @@ export const api = {
   },
   deleteResume: () =>
     request<{ deleted: number }>("/resume/current", { method: "DELETE" }, 0),
-  searchJobs: (query: string, location?: string) =>
+  searchJobs: (query: string, location?: string, sort?: string) =>
     request<JobSearchResponse>(
       "/jobs/search",
-      { method: "POST", body: JSON.stringify({ query, location }) },
+      { method: "POST", body: JSON.stringify({ query, location, sort }) },
       0,
     ),
   draftApplication: (jobId: number) =>

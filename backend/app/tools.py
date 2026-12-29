@@ -365,8 +365,15 @@ def _collapse_related(found: list[str]) -> list[str]:
     return kept
 
 
-def extract_skills(text: str) -> list[str]:
-    filtered = non_aspirational_text(text)
+def extract_skills(text: str, *, aspirational: bool = True) -> list[str]:
+    """Canonical skills found in text.
+
+    `aspirational=True` (the default, used for resumes) ignores clauses such
+    as "learning Go" or "seeking a data role". Job descriptions use ordinary
+    phrases like "looking for" and "learning", so callers extracting from a
+    listing pass `aspirational=False`.
+    """
+    filtered = non_aspirational_text(text) if aspirational else (text or "")
     low = filtered.lower()
     context = _skill_context_text(filtered)
     comma_items = _comma_list_items(filtered)

@@ -1,7 +1,6 @@
-import { useMemo } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { ArrowLeft, ArrowRight, Check, ExternalLink, Loader2, MapPin, Search } from 'lucide-react';
-import type { Job } from '../../api/types';
+import type { Job, JobSort } from '../../api/types';
 import { hiddenSummary, postedAgo, sourceLabel } from '../../utils';
 import { deadlineState } from '../../lib/deadlines';
 import { cn } from '../../utils/cn';
@@ -13,6 +12,13 @@ const SUGGESTIONS = [
   'Python developer',
   'Data analyst',
   'Product intern',
+];
+
+const SORT_OPTIONS: { value: JobSort; label: string; hint: string }[] = [
+  { value: 'fit', label: 'Best fit', hint: 'Closest match to your resume first' },
+  { value: 'newest', label: 'Newest', hint: 'Most recently posted first' },
+  { value: 'pay', label: 'Pay', hint: 'Highest disclosed INR pay first; undisclosed last' },
+  { value: 'near', label: 'Nearest', hint: 'Same city, then remote, then other India' },
 ];
 
 export function StepMatches({
@@ -29,6 +35,8 @@ export function StepMatches({
   hidden,
   scanned,
   failedSources,
+  sort,
+  onSortChange,
   selected,
   onPick,
   onSearch,
@@ -51,6 +59,8 @@ export function StepMatches({
   hidden: Record<string, number>;
   scanned: number;
   failedSources: string[];
+  sort: JobSort;
+  onSortChange: (next: JobSort) => void;
   selected: Job | null;
   onPick: (job: Job) => void;
   onSearch: () => void;
@@ -61,10 +71,8 @@ export function StepMatches({
   onNext: () => void;
 }) {
   const reduce = useReducedMotion();
-  const ranked = useMemo(
-    () => [...jobs].sort((a, b) => b.match_score - a.match_score),
-    [jobs],
-  );
+  // The server returns results already ordered for the active sort mode.
+  const ranked = jobs;
   const hiddenText = hiddenSummary(hidden);
 
   if (!hasResume) {
@@ -201,11 +209,37 @@ export function StepMatches({
             <p className="mt-2 text-[12.5px] text-inksoft">Filtered out: {hiddenText}.</p>
           ) : null}
 
+          {ranked.length > 0 ? (
+            <div className="mt-4 flex flex-wrap items-center gap-2" role="group" aria-label="Sort results">
+              <span className="mr-1 font-mono text-[11px] uppercase tracking-wide text-inksoft">
+                Sort
+              </span>
+              {SORT_OPTIONS.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  title={option.hint}
+                  aria-pressed={sort === option.value}
+                  onClick={() => onSortChange(option.value)}
+                  className={cn(
+                    'min-h-[36px] rounded-[3px] border px-3 py-1.5 text-xs font-medium transition-colors',
+                    sort === option.value
+                      ? 'border-ink bg-ink text-paper'
+                      : 'border-line bg-card text-inksoft hover:border-linedark hover:text-ink',
+                  )}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
+
           <ol className="mt-4 space-y-3">
             {ranked.map((job, index) => {
               const isSelected = selected?.id === job.id;
               const deadline = job.deadline ? deadlineState(job.deadline) : null;
               const age = postedAgo(job.posted_at);
+              const pay = job.pay_label || job.salary;
               const levelTone = job.seniority === 'Internship' ? 'moss' : 'default';
               return (
                 <motion.li
@@ -242,8 +276,8 @@ export function StepMatches({
                           <span>{job.company}</span>
                           {job.location ? <span aria-hidden="true">·</span> : null}
                           {job.location ? <span>{job.location}</span> : null}
-                          {job.salary ? <span aria-hidden="true">·</span> : null}
-                          {job.salary ? <span>{job.salary}</span> : null}
+                          {pay ? <span aria-hidden="true">·</span> : null}
+                          {pay ? <span>{pay}</span> : null}
                           {age ? <span aria-hidden="true">·</span> : null}
                           {age ? <span>{age}</span> : null}
                           {deadline ? <span aria-hidden="true">·</span> : null}
@@ -263,9 +297,21 @@ export function StepMatches({
                         {job.snippet}
                       </p>
                     ) : null}
-                    {job.reasons?.length ? (
+                    {job.fit_reason ? (
+                      <p className="mt-2 flex flex-wrap items-center gap-2 text-[12px] font-medium text-moss">
+                        <span>{job.fit_reason}</span>
+                        <span className="rounded-[3px] border border-line bg-paper px-1.5 py-0.5 font-mono text-[10px] font-normal uppercase tracking-wide text-inksoft">
+                          {job.fit_source === 'ai' ? 'AI fit' : 'Template fit'}
+                        </span>
+                      </p>
+                    ) : job.reasons?.length ? (
                       <p className="mt-2 text-[12px] font-medium text-moss">
                         {job.reasons.join(' · ')}
+                      </p>
+                    ) : null}
+                    {job.missing_skills?.length ? (
+                      <p className="mt-1.5 text-[12px] text-inksoft">
+                        Missing from your resume: {job.missing_skills.join(', ')}
                       </p>
                     ) : null}
                     {job.skills.length ? (

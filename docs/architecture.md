@@ -53,11 +53,28 @@ requires an intern role; senior/leadership roles are dropped for the student
 default, an explicit "senior" query flips this), location (India city, other
 India, remote worldwide; remote restricted to another region is hidden) and
 role relevance (title > skills > description, with alias expansions). Each
-candidate carries reasons and each hidden listing a reason count. Results are
-deduped (employer-direct copy wins), scored on role fit, canonical resume-skill
-overlap, level, location and freshness, and persisted so a job can be drafted by
-its internal ID. Repeated searches are served from the per-session cache until
-the TTL expires.
+candidate carries reasons and each hidden listing a reason count.
+
+Fit is resume-centred: skills are read from the requirements/responsibilities
+part of each listing and scored as **coverage** (matched / recognised job
+skills, with a smoothed denominator for thin skill sets; 0–40 points), alongside
+role relevance (0–30), level (0–15), location (0–8, a gate first and a small
+tie-breaker second) and freshness (0–7). `backend/app/job_rerank.py` then asks
+the configured LLM once per search to judge the top gated candidates against
+the resume (fit 0–100, one-line reason, missing skills) and blends that 65/35
+with the deterministic score; it fails open to the template score. Every job
+exposes `fit_reason`, `fit_source` (`ai`/`template`), `matched_skills` and
+`missing_skills`.
+
+`backend/app/job_pay.py` parses disclosed INR pay from the salary field or the
+description (`₹25,000/month`, `6–8 LPA`, `₹20L`) into a monthly number plus the
+original label. INR pay can be sorted on; other currencies remain labels only.
+
+Results are deduped (employer-direct copy wins), persisted as a 24-job
+candidate pool so sort tabs stay instant, and returned in the requested order:
+`fit` (default), `newest`, `pay` (disclosed INR first, undisclosed last) or
+`near` (same city → remote → other India). Repeated searches are served from
+the per-session cache until the TTL expires.
 
 Still planned: Google for Jobs index lookups (to surface LinkedIn/Naukri
 listings through their publisher links), a user-pasted job-link path and

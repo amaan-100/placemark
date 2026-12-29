@@ -40,3 +40,43 @@ def test_search_reports_hidden_counts_and_reasons(client, headers, sample_pdf):
     )
     assert again.json()["cached"] is True
     assert again.json()["jobs"][0]["id"] == job["id"]
+
+
+def test_search_supports_sort_modes_and_fit_evidence(client, headers, sample_pdf):
+    _upload(client, headers, sample_pdf)
+
+    response = client.post(
+        "/api/jobs/search",
+        headers=headers,
+        json={"query": "cybersecurity internship", "location": "Mumbai"},
+    )
+    payload = response.json()
+    assert payload["sort"] == "fit"
+    job = payload["jobs"][0]
+    assert job["fit_source"] == "template"
+    assert job["fit_reason"].startswith("Skill overlap")
+    assert "missing_skills" in job
+    assert "pay_monthly_inr" in job
+
+    by_pay = client.post(
+        "/api/jobs/search",
+        headers=headers,
+        json={"query": "cybersecurity internship", "location": "Mumbai", "sort": "pay"},
+    )
+    assert by_pay.status_code == 200
+    assert by_pay.json()["sort"] == "pay"
+
+    newest = client.post(
+        "/api/jobs/search",
+        headers=headers,
+        json={"query": "cybersecurity internship", "location": "Mumbai", "sort": "newest"},
+    )
+    assert newest.status_code == 200
+    assert newest.json()["sort"] == "newest"
+
+    bad = client.post(
+        "/api/jobs/search",
+        headers=headers,
+        json={"query": "cybersecurity internship", "sort": "best-company"},
+    )
+    assert bad.status_code == 422

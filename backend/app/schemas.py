@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 class JobSearchRequest(BaseModel):
     query: str = Field(min_length=2, max_length=160)
     location: str | None = Field(default=None, max_length=120)
+    sort: Literal["fit", "newest", "pay", "near"] = "fit"
 
     @field_validator("query")
     @classmethod
@@ -83,6 +84,12 @@ class JobOut(BaseModel):
     salary: str = ""
     attribution: str = ""
     reasons: list[str] = Field(default_factory=list)
+    fit_reason: str = ""
+    fit_source: str = "template"
+    matched_skills: list[str] = Field(default_factory=list)
+    missing_skills: list[str] = Field(default_factory=list)
+    pay_monthly_inr: int | None = None
+    pay_label: str = ""
 
 
 class JobSearchResponse(BaseModel):
@@ -93,6 +100,8 @@ class JobSearchResponse(BaseModel):
     scanned: int = 0
     sources_checked: list[str] = Field(default_factory=list)
     sources_failed: list[str] = Field(default_factory=list)
+    sort: str = "fit"
+    reranked: bool = False
 
 
 class DraftResponse(BaseModel):

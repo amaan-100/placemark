@@ -14,6 +14,7 @@ import type {
   InterviewSummaryOut,
   InterviewTurnOut,
   Job,
+  JobSort,
   LlmStatus,
   ReminderList,
   ResumeInfo,
@@ -98,6 +99,7 @@ export function Workspace({ onExit }: { onExit: () => void }) {
   const [jobsHidden, setJobsHidden] = useState<Record<string, number>>({});
   const [jobsScanned, setJobsScanned] = useState(0);
   const [jobsFailed, setJobsFailed] = useState<string[]>([]);
+  const [sort, setSort] = useState<JobSort>('fit');
   const [searching, setSearching] = useState(false);
   const [searched, setSearched] = useState(false);
   const [selectedJob, setSelectedJob] = useState<Job | null>(null);
@@ -427,6 +429,7 @@ export function Workspace({ onExit }: { onExit: () => void }) {
         setJobsHidden({});
         setJobsScanned(0);
         setJobsFailed([]);
+        setSort('fit');
         setSearched(false);
         setSelectedJob(null);
         notify('success', `Resume analyzed. ${uploaded.facts.skills.length} skills detected.`);
@@ -462,6 +465,7 @@ export function Workspace({ onExit }: { onExit: () => void }) {
       setJobsHidden({});
       setJobsScanned(0);
       setJobsFailed([]);
+      setSort('fit');
       setSearched(false);
       setSelectedJob(null);
       setApprovalTarget(null);
@@ -592,36 +596,53 @@ export function Workspace({ onExit }: { onExit: () => void }) {
     ],
   );
 
-  const handleSearch = useCallback(async () => {
-    const trimmed = query.trim();
-    if (!trimmed) {
-      notify('info', 'Enter a role to search for first.');
-      return;
-    }
-    setSearching(true);
-    setSearched(true);
-    try {
-      const result = await api.searchJobs(trimmed, location.trim());
-      setJobs(result.jobs);
-      setJobsSource(result.source);
-      setJobsCached(result.cached);
-      setJobsHidden(result.hidden ?? {});
-      setJobsScanned(result.scanned ?? 0);
-      setJobsFailed(result.sources_failed ?? []);
-      setApiOnline(true);
-      if (result.jobs.length === 0) {
-        notify('info', 'No listings matched that search. Try a broader query.');
-      } else {
-        notify('success', `${result.jobs.length} roles ranked against your resume.`);
+  const handleSearch = useCallback(
+    async (sortOverride?: JobSort) => {
+      const trimmed = query.trim();
+      if (!trimmed) {
+        notify('info', 'Enter a role to search for first.');
+        return;
       }
-      await refreshTraces();
-    } catch (error) {
-      handleLoadError(error);
-      notify('error', errorText(error));
-    } finally {
-      setSearching(false);
-    }
-  }, [handleLoadError, location, notify, query, refreshTraces]);
+      const activeSort = sortOverride ?? sort;
+      setSearching(true);
+      setSearched(true);
+      try {
+        const result = await api.searchJobs(trimmed, location.trim(), activeSort);
+        setJobs(result.jobs);
+        setJobsSource(result.source);
+        setJobsCached(result.cached);
+        setJobsHidden(result.hidden ?? {});
+        setJobsScanned(result.scanned ?? 0);
+        setJobsFailed(result.sources_failed ?? []);
+        setApiOnline(true);
+        if (result.jobs.length === 0) {
+          notify('info', 'No listings matched that search. Try a broader query.');
+        } else {
+          notify('success', `${result.jobs.length} roles ranked against your resume.`);
+        }
+        await refreshTraces();
+      } catch (error) {
+        handleLoadError(error);
+        notify('error', errorText(error));
+      } finally {
+        setSearching(false);
+      }
+    },
+    [handleLoadError, location, notify, query, refreshTraces, sort],
+  );
+
+  const handleSortChange = useCallback(
+    (next: JobSort) => {
+      if (next === sort) {
+        return;
+      }
+      setSort(next);
+      if (searched && query.trim() && !searching) {
+        void handleSearch(next);
+      }
+    },
+    [handleSearch, query, searched, searching, sort],
+  );
 
   const handleDraft = useCallback(
     async (job: Job) => {
@@ -1187,6 +1208,8 @@ export function Workspace({ onExit }: { onExit: () => void }) {
                   hidden={jobsHidden}
                   scanned={jobsScanned}
                   failedSources={jobsFailed}
+                  sort={sort}
+                  onSortChange={handleSortChange}
                   selected={selectedJob}
                   onPick={setSelectedJob}
                   onSearch={handleSearch}
