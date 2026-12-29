@@ -28,7 +28,7 @@ Shipped and verified on `main`:
 - Mock interviews with a weighted rubric and weak-area tracking
 - Accounts with cross-device sessions (Neon Managed Better Auth)
 - Workspace and account deletion, 30-day anonymous retention
-- **175 backend tests** and **19 frontend tests**, run in CI on every push,
+- **177 backend tests** and **19 frontend tests**, run in CI on every push,
   live on Render + Vercel + Neon
 - Optional Sentry error tracking for unhandled server errors (`SENTRY_DSN`)
 - A drawn brand mark — one SVG geometry behind the tab icon, both headers, the

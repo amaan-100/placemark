@@ -154,6 +154,38 @@ async def _chat_ollama(
         return None, _meta("ollama", False, latency_ms, type(exc).__name__)
 
 
+def _openai_payload(
+    system: str, prompt: str, *, json_mode: bool, max_tokens: int | None
+) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "model": settings.llm_model,
+        "stream": False,
+        "temperature": settings.llm_temperature,
+        "max_tokens": max_tokens or settings.llm_max_tokens,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": prompt},
+        ],
+    }
+    if json_mode and settings.llm_json_mode:
+        payload["response_format"] = {"type": "json_object"}
+    effort = settings.llm_reasoning_effort.strip().lower()
+    if effort:
+        payload["reasoning_effort"] = effort
+    return payload
+
+
+def _is_json_validation_error(response: httpx.Response) -> bool:
+    """Groq (and some gateways) return 400 json_validate_failed when a reasoning
+    model spends its whole budget thinking and emits empty content."""
+    try:
+        body = response.json()
+    except ValueError:
+        return False
+    error = body.get("error") if isinstance(body, dict) else None
+    return isinstance(error, dict) and error.get("code") == "json_validate_failed"
+
+
 async def _chat_openai_compatible(
     system: str,
     prompt: str,
@@ -167,19 +199,8 @@ async def _chat_openai_compatible(
         logger.warning("llm_daily_limit provider=%s", _provider_name("openai_compatible"))
         return None, _meta("openai_compatible", False, 0, "daily_limit")
 
-    payload: dict[str, Any] = {
-        "model": settings.llm_model,
-        "stream": False,
-        "temperature": settings.llm_temperature,
-        "max_tokens": max_tokens or settings.llm_max_tokens,
-        "messages": [
-            {"role": "system", "content": system},
-            {"role": "user", "content": prompt},
-        ],
-    }
-    if json_mode and settings.llm_json_mode:
-        payload["response_format"] = {"type": "json_object"}
-
+    payload = _openai_payload(system, prompt, json_mode=json_mode, max_tokens=max_tokens)
+    url = f"{settings.llm_base_url.rstrip('/')}/chat/completions"
     headers = {
         "Authorization": f"Bearer {settings.llm_api_key}",
         "Content-Type": "application/json",
@@ -188,11 +209,21 @@ async def _chat_openai_compatible(
 
     try:
         async with httpx.AsyncClient(timeout=settings.llm_timeout_seconds) as client:
-            response = await client.post(
-                f"{settings.llm_base_url.rstrip('/')}/chat/completions",
-                headers=headers,
-                json=payload,
-            )
+            response = await client.post(url, headers=headers, json=payload)
+            if (
+                response.status_code == 400
+                and "response_format" in payload
+                and _is_json_validation_error(response)
+            ):
+                # Retry once without JSON mode and a larger budget so the model
+                # can finish its reasoning and still emit the JSON body.
+                retry_payload = dict(payload)
+                retry_payload.pop("response_format", None)
+                retry_payload["max_tokens"] = min(
+                    4000, int(payload.get("max_tokens") or settings.llm_max_tokens) * 2
+                )
+                logger.info("llm_json_retry provider=%s", _provider_name("openai_compatible"))
+                response = await client.post(url, headers=headers, json=retry_payload)
             if response.status_code == 429:
                 latency_ms = int((time.perf_counter() - started) * 1000)
                 logger.warning("llm_rate_limited provider=%s", _provider_name("openai_compatible"))

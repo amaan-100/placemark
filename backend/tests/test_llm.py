@@ -67,6 +67,30 @@ def test_disabled_llm_returns_no_generation():
     assert info["model"] == ""
 
 
+def test_openai_payload_includes_reasoning_effort_only_when_set(monkeypatch):
+    monkeypatch.setattr(settings, "llm_json_mode", True)
+    monkeypatch.setattr(settings, "llm_reasoning_effort", "low")
+    payload = llm._openai_payload("system", "prompt", json_mode=True, max_tokens=600)
+    assert payload["response_format"] == {"type": "json_object"}
+    assert payload["reasoning_effort"] == "low"
+
+    monkeypatch.setattr(settings, "llm_reasoning_effort", "")
+    payload = llm._openai_payload("system", "prompt", json_mode=True, max_tokens=600)
+    assert "reasoning_effort" not in payload
+
+
+def test_detects_json_validation_failures():
+    import httpx
+
+    assert llm._is_json_validation_error(
+        httpx.Response(400, json={"error": {"code": "json_validate_failed", "message": "x"}})
+    )
+    assert not llm._is_json_validation_error(
+        httpx.Response(400, json={"error": {"code": "invalid_request_error"}})
+    )
+    assert not llm._is_json_validation_error(httpx.Response(400, text="not json"))
+
+
 def test_auto_provider_prefers_cloud_when_key_is_present(monkeypatch):
     monkeypatch.setattr(settings, "llm_provider", "auto")
     monkeypatch.setattr(settings, "llm_api_key", "")

@@ -150,7 +150,7 @@ More detail in [docs/architecture.md](docs/architecture.md).
 | AI | Ollama or any OpenAI-compatible gateway; deterministic fallback for every generation |
 | Auth | Optional accounts with Neon Managed Better Auth (JWT/JWKS verification, server-side) |
 | Frontend | React 19, TypeScript, Vite, Tailwind CSS v4, framer-motion, lucide-react |
-| Tests & CI | pytest (175 tests), Vitest (19 tests), GitHub Actions running both plus typecheck/build |
+| Tests & CI | pytest (177 tests), Vitest (19 tests), GitHub Actions running both plus typecheck/build |
 | Ops | Render (backend), Vercel (frontend), optional Sentry, GitHub Actions deploy workflow |
 
 ## Quick start
@@ -215,7 +215,7 @@ supports `response_format` (the job rerank and document drafts ask for strict JS
 
 | Provider | Base URL | Notes (Dec 2026) |
 | --- | --- | --- |
-| Groq | `https://api.groq.com/openai/v1` | Fast, strict JSON mode; free tier is tight (10 req/min, 100 req/day per model for `openai/gpt-oss-120b` / `gpt-oss-20b`). Good fit for the rerank call. |
+| Groq | `https://api.groq.com/openai/v1` | Fast, strict JSON mode; free tier is tight (10 req/min, 100 req/day per model for `openai/gpt-oss-120b` / `gpt-oss-20b`). For gpt-oss models set `LLM_REASONING_EFFORT=low` — otherwise reasoning tokens can consume the reply budget and Groq returns `json_validate_failed` (the client retries once without JSON mode and a doubled budget, then falls back to templates). |
 | Google Gemini | `https://generativelanguage.googleapis.com/v1beta/openai/` | Free tier with larger limits; pick a current Flash model. Free-tier prompts may be used to improve Google products — check before sending resumes. |
 | Cerebras | `https://api.cerebras.ai/v1` | Very fast inference, free developer tier. |
 | OpenRouter | `https://openrouter.ai/api/v1` | One key across many models (paid and some free). |
@@ -242,7 +242,7 @@ cd frontend
 npm test
 ```
 
-The suite is **175 backend tests + 19 frontend tests**. GitHub Actions
+The suite is **177 backend tests + 19 frontend tests**. GitHub Actions
 (`.github/workflows/deploy.yml`) runs on every push and pull request: backend tests, frontend
 typecheck + build, frontend tests. The `deploy` job `needs: test`, runs only on `main`, and only
 after the test job passes.
@@ -378,7 +378,7 @@ placement-copilot/
 │  │  └─ models.py · schemas.py · config.py · main.py · errors.py · deps.py · db.py
 │  ├─ migrations/                Alembic
 │  ├─ data/                      companies.json (verified employer boards)
-│  ├─ tests/                     175 pytest tests (API, job sourcing/fit/pay, grounding, skills, PDF, auth…)
+│  ├─ tests/                     177 pytest tests (API, job sourcing/fit/pay, grounding, skills, PDF, auth…)
 │  │  └─ fixtures/jobs.json      deterministic listings, used only with JOBS_PROVIDER=fixture
 │  └─ requirements.txt · requirements-dev.txt
 ├─ frontend/

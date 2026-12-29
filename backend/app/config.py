@@ -107,6 +107,10 @@ class Settings(BaseSettings):
     llm_api_key: str = ""
     llm_model: str = "google/gemma-4-31b-it"
     llm_json_mode: bool = False
+    # Optional reasoning budget for reasoning models ("low" | "medium" | "high").
+    # With Groq's gpt-oss models set "low": reasoning tokens otherwise eat the
+    # max_tokens budget and JSON replies come back empty.
+    llm_reasoning_effort: str = ""
     llm_status_cache_seconds: int = 300
     llm_daily_request_limit: int = 180
     ollama_base_url: str = "http://127.0.0.1:11434"
