@@ -195,21 +195,23 @@ ollama pull qwen2.5-coder:7b
 Set `LLM_PROVIDER=ollama` in `backend/.env` and check `GET /api/llm/status`. The public response
 only exposes `enabled` and `available`; provider, model, endpoint and model lists stay server-side.
 
-**Cloud OpenAI-compatible gateway** (Requesty and similar). Put the key only in `backend/.env`:
+**Cloud OpenAI-compatible gateway** (Groq is the default). Put the key only in `backend/.env`:
 
 ```dotenv
 LLM_PROVIDER=openai_compatible
-LLM_PROVIDER_LABEL=requesty
-LLM_BASE_URL=https://router.requesty.ai/v1
+LLM_PROVIDER_LABEL=groq
+LLM_BASE_URL=https://api.groq.com/openai/v1
 LLM_API_KEY=<your-key>
-LLM_MODEL=google/gemma-4-31b-it
+LLM_MODEL=openai/gpt-oss-120b
+LLM_JSON_MODE=true
+LLM_REASONING_EFFORT=low
 ```
 
-Requesty's free tier is limited (200 requests/day, 20/minute, free models only). Adjust
-`LLM_MODEL` to a model the account can access. A local per-process cap (`LLM_DAILY_REQUEST_LIMIT`)
-applies as well.
+Groq's free tier is limited (10 requests/minute, 100 requests/day per model). `LLM_REASONING_EFFORT=low`
+is required for the gpt-oss models — see the note in the provider table. A local per-process cap
+(`LLM_DAILY_REQUEST_LIMIT`, default 90) applies as well.
 
-**Other OpenAI-compatible providers.** Nothing is tied to Requesty: point `LLM_BASE_URL` at any
+**Other OpenAI-compatible providers.** Nothing is tied to Groq: point `LLM_BASE_URL` at any
 OpenAI-compatible endpoint and set the key and model. Set `LLM_JSON_MODE=true` when the provider
 supports `response_format` (the job rerank and document drafts ask for strict JSON).
 
@@ -268,12 +270,13 @@ Copy `backend/.env.example` to `backend/.env` and adjust. Key backend variables:
 | `JOOBLE_API_KEY` | empty | Free Jooble India key (100 req/day); off until set |
 | `JOBS_CACHE_TTL_SECONDS` | `3600` | Cached search TTL |
 | `LLM_PROVIDER` | `auto` | `auto`, `ollama`, `openai_compatible` or `disabled` |
-| `LLM_PROVIDER_LABEL` | empty | Display name, e.g. `requesty` |
-| `LLM_BASE_URL` | `https://router.requesty.ai/v1` | OpenAI-compatible base URL |
+| `LLM_PROVIDER_LABEL` | empty | Display name, e.g. `groq` |
+| `LLM_BASE_URL` | `https://api.groq.com/openai/v1` | OpenAI-compatible base URL |
 | `LLM_API_KEY` | empty | Cloud provider key; backend only |
-| `LLM_MODEL` | `google/gemma-4-31b-it` | Cloud model ID |
-| `LLM_JSON_MODE` | `false` | Send `response_format` when supported |
-| `LLM_DAILY_REQUEST_LIMIT` | `180` | Local per-process cloud generation cap; `0` disables |
+| `LLM_MODEL` | `openai/gpt-oss-120b` | Cloud model ID |
+| `LLM_JSON_MODE` | `true` | Send `response_format` when supported |
+| `LLM_REASONING_EFFORT` | empty | `low` / `medium` / `high` for reasoning models; set `low` on Groq gpt-oss |
+| `LLM_DAILY_REQUEST_LIMIT` | `90` | Local per-process cloud generation cap; `0` disables |
 | `LLM_TIMEOUT_SECONDS`, `LLM_MAX_TOKENS` | `120`, `600` | Per-request timeout and token budget |
 | `LLM_DOCUMENT_MAX_TOKENS` | `4000` | Budget for cover note + resume draft in one response |
 | `OLLAMA_BASE_URL`, `OLLAMA_MODEL` | `http://127.0.0.1:11434`, `qwen2.5-coder:7b` | Local Ollama |
